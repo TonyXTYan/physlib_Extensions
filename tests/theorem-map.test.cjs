@@ -99,3 +99,45 @@ test('the map includes upstream traces, comparisons, audit source and notices', 
     assert.ok(read(file).trim(), file);
   }
 });
+
+test('all local records, trace edges and upstream counts refer to the same declarations', () => {
+  const {rows, modules: sources, kinds} = data('foundations');
+  const ids = new Map(rows.map(([name], i) => [name, i]));
+  assert.equal(ids.size, rows.length);
+  const positions = data('positions');
+  const uses = new Map();
+  let records;
+  for (const [i, [name, lib, kind, m, , , line]] of nodes.entries()) {
+    if (i % 180 === 0) records = data('records/' + i / 180);
+    if (lib >= 6) continue;
+    const record = records[i % 180];
+    assert.ok(record.statement.includes(name), name);
+    assert.equal(typeof record.ax, 'string', name);
+    assert.equal(positions[i][0], lib, name);
+    const [, mod, start, type, refs] = rows[ids.get(name)];
+    assert.deepEqual(sources[mod], [modules[m], lib], name);
+    assert.equal(start, line, name);
+    assert.equal(kinds[type], kind, name);
+    let dst = 0;
+    for (const edge of refs) {
+      dst += edge >>> 3;
+      const [dep, source] = rows[dst];
+      if (sources[source][1] < 6) continue;
+      if (!uses.has(dep)) uses.set(dep, Array(6).fill(0));
+      uses.get(dep)[lib]++;
+    }
+  }
+  const {mods, targets} = data('flow');
+  assert.equal(uses.size, targets.length);
+  for (const [name, m, kind, counts] of targets) {
+    const [, mod, , type] = rows[ids.get(name)];
+    assert.deepEqual(mods[m], sources[mod], name);
+    assert.equal(kind, kinds[type], name);
+    assert.deepEqual(counts.map(use => use ? use[0] : 0), uses.get(name), name);
+    counts.forEach((use, lib) => {
+      if (use) assert.equal(nodes[use[1]][1], lib, name);
+    });
+    uses.delete(name);
+  }
+  assert.equal(uses.size, 0);
+});

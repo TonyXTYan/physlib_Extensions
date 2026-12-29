@@ -39,3 +39,25 @@ the same declaration order. Keep the licences and acknowledgements in `site/map/
 The separate `site/map/data.json` is the earlier four-library export, retained for readers and
 bookmark tests. The portfolio's legacy generator produces only that format. This workflow
 does not regenerate the six-library snapshot.
+
+## Refreshing the six-library data
+
+Use Python 3.10 or later, Git and the Lean 4.36.0 environment of the built
+[combined project](https://github.com/TonyXTYan/physlib_Electromagnetism/tree/main/interop).
+Place clean, trusted checkouts of the six libraries and this repository in one directory.
+Build the combined project against those exact checkouts and verify their generated
+manuals before refreshing. Each checkout needs the Git history back to the previous
+snapshot. From the parent directory run
+
+```sh
+(cd physlib_Electromagnetism/interop/combined && \
+  lake env python3 ../../../physlib_Extensions/scripts/refresh.py ../../..)
+(cd physlib_Extensions && node --test tests/theorem-map.test.cjs)
+```
+
+The refresh updates `site/map/data/` incrementally. It reads the compiled manuals
+and asks Lean for source lines, axioms and dependencies of new or modified entries.
+It also follows new upstream dependencies until they reach the existing trace graph.
+The old declaration IDs, proof comparisons and external catalogue are preserved.
+Retired names, changed upstream pins and changes to the combined example require
+review before reuse of the existing snapshot. No deployment is triggered.
