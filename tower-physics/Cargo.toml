@@ -1,0 +1,20 @@
+[package]
+name = "tower-physics"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+description = "Rigid bodies for the theorem map's Tower, from Rapier, compiled to WebAssembly"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+rapier2d = "=0.36.1"
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true

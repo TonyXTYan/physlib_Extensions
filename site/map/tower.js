@@ -39,7 +39,7 @@ const tower=(()=>{
 const C=towerCore,HEADROOM=34,GROUND=26,CLEAR=30,PALE='#f1f4f9',INK='#455469',FONT='"Times New Roman",Times,serif';
 const v={
  root:'',missing:'',preset:null,tops:[],shown:[],standing:[],past:[],plan:null,uses:null,no:new Map(),
- target:-1,hover:-1,z:1,zoom:1,panX:0,w:0,h:0,sim:null,film:null,back:null,fade:0,raf:0,down:null,heap:.0016,drawn:3000,prompt:0,heavy:0,peak:0,late:0,load:0
+ target:-1,hover:-1,z:1,zoom:1,panX:0,w:0,h:0,sim:null,film:null,back:null,fade:0,raf:0,down:null,heap:.0016,power:1.5,gauge:null,drawn:4000,prompt:0,heavy:0,peak:0,late:0,load:0
 };
 let canvas,ctx,ask=null,own=false,loading=null,films=0;
 const byName=name=>idx.has(name)?idx.get(name):-1;
@@ -138,17 +138,19 @@ function apart(){
   w.onerror=e=>{e.preventDefault?.();fail()};
   w.onmessage=e=>{
    if(!e.data.ready)return hear(e.data);
-   clearTimeout(late);v.heap=e.data.heap;ask=m=>w.postMessage(m);own=true;yes()
+   // It is ready at once with the engine in JavaScript, and again when the one in Rust is there.
+   clearTimeout(late);v.gauge=e.data;ask=m=>w.postMessage(m);own=true;yes()
   }
  })
 }
 function inPage(){
- const start=()=>{ask=C.serve(planck,hear);own=false};
- if(typeof planck!=='undefined'){start();return Promise.resolve()}
- return new Promise((yes,no)=>{
-  const s=document.createElement('script');s.src='vendor/planck.min.js';
-  s.onload=()=>{start();yes()};s.onerror=()=>no(Error('planck.min.js'));document.head.append(s)
- })
+ const start=()=>{const E=towerPlanck(planck);v.gauge={heap:.0016,exponent:E.exponent,name:E.name};ask=C.serve(E,hear);own=false};
+ const script=(there,src)=>there?Promise.resolve():new Promise((yes,no)=>{
+  const s=document.createElement('script');s.src=src;s.onload=yes;s.onerror=()=>no(Error(src));document.head.append(s)
+ });
+ const both=typeof planck!=='undefined'&&typeof towerPlanck!=='undefined';
+ if(both){start();return Promise.resolve()}
+ return Promise.all([script(both,'vendor/planck.min.js'),script(both,'tower-planck.js')]).then(start)
 }
 // Nothing falls on screen if the reader asked for less motion, or the physics did not load.
 const still=()=>calm()||!ask;
@@ -161,6 +163,7 @@ function pull(i,grip=null){
  const s=v.plan.slabs.find(q=>q.id===i),side=s.x<0?-1:1,edge=v.w/2/v.z-4;
  const sim=v.sim=C.film(v.plan,v.standing.slice(),i,new Set(willFall(i))),id=sim.id=++films;
  v.fade=0;
+ if(v.gauge){v.heap=v.gauge.heap;v.power=v.gauge.exponent;v.engine=v.gauge.name;v.gauge=null}
  sim.drag=(x,y)=>{sim.tug={x,y}};sim.release=()=>{sim.tug=null;ask?.({act:'release',id})};
  ask({act:'pull',id,plan:v.plan,standing:v.standing,pulled:i,below:v.uses.below,opt:{wall:Math.max(edge,v.plan.width/2+20),grip,auto:grip?0:side,most:limit(),total:total()}});
  if(!grip)commit(i);
@@ -214,9 +217,9 @@ function reset(){
 // starts, and again in every collapse. Pieces at rest cost nothing, so as the rubble settles
 // there is time to break more of it. All of them have to be drawn: `drawn` is the most there
 // may be in total. It comes down when drawing is late, and climbs again once it is not.
-const MANY=3000,LONG=9;let beat=16.7;
-const total=()=>Math.round(Math.max(narrow()?100:200,Math.min(narrow()?900:MANY,v.drawn)));
-const limit=()=>Math.round(Math.max(narrow()?100:200,Math.min(total(),((own?.75:.4)*16.7/pace()/Math.max(v.heap,v.peak))**(1/C.HEAP))));
+const MANY=4000,LONG=9;let beat=16.7;
+const total=()=>Math.round(Math.max(narrow()?100:200,Math.min(narrow()?1500:MANY,v.drawn)));
+const limit=()=>Math.round(Math.max(narrow()?100:200,Math.min(total(),((own?.75:.4)*16.7/pace()/Math.max(v.heap,v.peak))**(1/v.power))));
 // Every picture that is drawn: `gap` is the time since the one before.
 function budget(gap){
  const s=v.sim;
@@ -230,7 +233,7 @@ function budget(gap){
 // Every answer from the physics, which can come less often than pictures do.
 function gauge(s){
  v.load+=(s.cost/beat-v.load)*.1;
- if(s.moving>limit()*.6&&s.span>0){v.heavy+=(s.cost/60/s.span/s.moving**C.HEAP-v.heavy)*.1;v.peak=Math.max(v.peak,v.heavy)}
+ if(s.moving>limit()*.6&&s.span>0){v.heavy+=(s.cost/60/s.span/s.moving**v.power-v.heavy)*.1;v.peak=Math.max(v.peak,v.heavy)}
 }
 // Say how far it broke, once it has come to rest.
 function tally(s){
@@ -491,7 +494,7 @@ function drawList(){
   :`<p class="towerlist"><b>Towers:</b> ${known.map(([t,k])=>t===p?`<b aria-current="true">${esc(t.title)}</b>`:`<a href="#map/tower?root=${encodeURIComponent(t.tops[0])}" data-tower="open:${k}">${esc(t.title)}</a>`).join('&nbsp;<span aria-hidden="true">·</span> ')}&nbsp;<span aria-hidden="true">·</span> ${find}</p>`)
   +(p?`<p class="towerwhy"><span>${esc(p.why)}</span> ${!v.no.has(byName(p.pull))?'':button('pull:'+byName(p.pull),'Pull '+v.no.get(byName(p.pull))+', '+esc(title(byName(p.pull))),!v.standing.includes(byName(p.pull)))}</p>`:'');
  el('towerdock').innerHTML=`<div class="towerbar"><p id="towerline" role="status"></p><div class="toweracts">${button('pull','Pull it out')}${button('undo','Undo')}${button('reset','Reset')}${button('read','Read statement')}${button('root','Build its own tower')}</div></div>
- <p class="towercaption"><b>Figure 1.</b> A post stands under a result for each result that it needs. A dashed post, or a number in brackets, leads through results that are not shown. <span class="above">Orange</span> blocks rest on the one you point at, and <span class="below">blue</span> blocks hold it up. The blocks fall under gravity as stone would, with one rule added: a proof needs all of its supports, so when one goes, the others go too. A falling block breaks where it is hit hard enough, after about a third of a storey of free fall for one of ordinary size. The pieces can break again, and cracked ones go on coming apart <span title="The physics runs in ${own?'a thread of its own':'the page itself'}">for as long as your computer has time to spare</span>. Larger ones break more easily than small ones, as in real stone, and cracked ones sooner still. What still stands never breaks, because a result does not depend on what rests on it.</p>
+ <p class="towercaption"><b>Figure 1.</b> A post stands under a result for each result that it needs. A dashed post, or a number in brackets, leads through results that are not shown. <span class="above">Orange</span> blocks rest on the one you point at, and <span class="below">blue</span> blocks hold it up. The blocks fall under gravity as stone would, with one rule added: a proof needs all of its supports, so when one goes, the others go too. A falling block breaks where it is hit hard enough, after about a third of a storey of free fall for one of ordinary size. The pieces can break again, and cracked ones go on coming apart <span title="The physics is ${v.engine==='rapier'?'Rapier, written in Rust':'Box2D, written in JavaScript'}, and runs in ${own?'a thread of its own':'the page itself'}">for as long as your computer has time to spare</span>. Larger ones break more easily than small ones, as in real stone, and cracked ones sooner still. What still stands never breaks, because a result does not depend on what rests on it.</p>
  <div class="wide"><table class="towertable"><thead><tr><th class="num">No.</th><th>Result</th><th class="kind">Kind</th><th>Uses</th><th class="num">Falls with it</th></tr></thead><tbody></tbody></table></div>`;
  rows();line()
 }
