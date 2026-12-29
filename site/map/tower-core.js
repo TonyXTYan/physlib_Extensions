@@ -205,9 +205,52 @@ function layout(shown,edges,opt={}){
 
 // ---- How they fall -----------------------------------------------------------
 // Rigid bodies from Box2D (planck.js). A block is 38 px, taken as 30 cm of stone,
-// so free fall is 9.81 m/s^2 at that scale. Nothing is scripted except one rule,
-// `knock`, which is written out below and in the page's own words.
+// so free fall is 9.81 m/s^2 at that scale. Two things are added to it: how pieces
+// break, just below, and the rule in `collapse` that a proof needs all its supports.
 const UNIT=60,STONE=BLOCK/.3,G=9.81*STONE/UNIT,TICK=1/240;
+
+// ---- How they break ----------------------------------------------------------
+// A blow absorbs the energy J v / 2, from its impulse J and its closing speed v.
+// A piece of size d breaks once it has absorbed TOUGH * SIZE / d per unit of mass:
+// larger pieces hold larger flaws, so they are weaker (Griffith). TOUGH is chosen,
+// not derived: a block of ordinary size survives a flat drop of about `DROP` px.
+const DROP=48,SIZE=78,TOUGH=G*DROP/UNIT,SMALLEST=17,MOST=170;
+const area=p=>p.reduce((a,q,k)=>{const r=p[(k+1)%p.length];return a+q.x*r.y-r.x*q.y},0)/2;
+function centre(p){
+ let a=0,x=0,y=0;p.forEach((q,k)=>{const r=p[(k+1)%p.length],c=q.x*r.y-r.x*q.y;a+=c;x+=(q.x+r.x)*c;y+=(q.y+r.y)*c});
+ return {x:x/3/a,y:y/3/a}
+}
+// The part of a convex piece that is nearer to a than to b.
+function nearer(p,a,b){
+ const nx=b.x-a.x,ny=b.y-a.y,m=(b.x*b.x+b.y*b.y-a.x*a.x-a.y*a.y)/2,side=q=>q.x*nx+q.y*ny-m,out=[];
+ p.forEach((q,k)=>{
+  const r=p[(k+1)%p.length],s=side(q),t=side(r);
+  if(s<=0)out.push(q);
+  if(s<0&&t>0||s>0&&t<0){const u=s/(s-t);out.push({x:q.x+(r.x-q.x)*u,y:q.y+(r.y-q.y)*u})}
+ });
+ return out.filter((q,k)=>{const r=out[(k+1)%out.length];return Math.hypot(q.x-r.x,q.y-r.y)>.05})
+}
+// Split a convex piece into the cells around n points, most of them near the blow.
+// The cells tile the piece exactly, so nothing is lost or added.
+function shatter(p,at,n,rnd){
+ const xs=p.map(q=>q.x),ys=p.map(q=>q.y),x0=Math.min(...xs),x1=Math.max(...xs),y0=Math.min(...ys),y1=Math.max(...ys);
+ const reach=Math.min(x1-x0,y1-y0)*.9,inside=q=>p.every((a,k)=>{const b=p[(k+1)%p.length];return (b.x-a.x)*(q.y-a.y)-(b.y-a.y)*(q.x-a.x)>0});
+ // A slender piece snaps across, as a beam does, so its points keep to its middle line.
+ const wide=x1-x0>y1-y0,thick=Math.min(x1-x0,y1-y0),loose=Math.max(0,Math.min(1,(thick-14)/20)),mx=(x0+x1)/2,my=(y0+y1)/2,apart=thick*(1-loose)*1.1+5;
+ let seeds=[];
+ for(let k=0;k<n*30&&seeds.length<n;k++){
+  const near=seeds.length%5<3,d=reach*(rnd()+rnd()),t=rnd()*Math.PI*2;
+  const q=near?{x:at.x+d*Math.cos(t),y:at.y+d*Math.sin(t)}:{x:x0+rnd()*(x1-x0),y:y0+rnd()*(y1-y0)};
+  if(wide)q.y=my+(q.y-my)*loose;else q.x=mx+(q.x-mx)*loose;
+  if(inside(q)&&seeds.every(o=>Math.hypot(o.x-q.x,o.y-q.y)>apart))seeds.push(q)
+ }
+ for(;;){
+  const cells=seeds.map(a=>seeds.reduce((c,b)=>b===a||c.length<3?c:nearer(c,a,b),p));
+  const bad=cells.findIndex(c=>c.length<3||c.length>8||area(c)<45);
+  if(bad<0||seeds.length<2)return seeds.length<2?[p]:cells;
+  seeds=seeds.filter((_,k)=>k!==bad)
+ }
+}
 function world(P,plan,opt={}){
  P.Settings.linearSlop=.0008;
  const V=(x,y)=>new P.Vec2(x/UNIT,y/UNIT),w=new P.World({gravity:new P.Vec2(0,-G),allowSleep:true});
@@ -216,11 +259,12 @@ function world(P,plan,opt={}){
  // Edges of the page, so that rubble stays in view.
  const edge=w.createBody();if(opt.wall)for(const x of [-opt.wall,opt.wall])edge.createFixture({shape:new P.Edge(V(x,0),V(x,9000)),friction:.1});
  const parts=[],slab=new Map();
+ const box=s=>{const x=s.w/2-.05,y=s.h/2;return [{x:-x,y:-y},{x,y:-y},{x,y},{x:-x,y}]};
  const add=(s,kind)=>{
   const loose=opt.loose?opt.loose(s,kind):true;
   const b=w.createBody({type:loose?'dynamic':'static',position:V(s.x,s.y),linearDamping:0,angularDamping:.02});
   b.createFixture({shape:new P.Box((s.w/2-.05)/UNIT,s.h/2/UNIT,new P.Vec2(0,0),0),density:1,friction:.45,restitution:.06});
-  const part={kind,s,b,loose,home:{x:s.x,y:s.y}};b.setUserData(part);parts.push(part);return part
+  const part={kind,s,b,loose,home:{x:s.x,y:s.y},poly:box(s),mid:{x:0,y:0},worn:0};b.setUserData(part);parts.push(part);return part
  };
  for(const s of plan.slabs)if(!opt.gone||!opt.gone.has(s.id))slab.set(s.id,add(s,'slab'));
  for(const p of plan.posts)if(!opt.gone||!opt.gone.has(p.user)){const q=add(p,'post');q.behind=new Set(p.behind)}
@@ -229,12 +273,73 @@ function world(P,plan,opt={}){
   const a=c.getFixtureA().getBody().getUserData(),b=c.getFixtureB().getBody().getUserData();if(!a||!b)return;
   if(a.behind?.has(b.s.id)&&b.kind==='slab'||b.behind?.has(a.s.id)&&a.kind==='slab')c.setEnabled(false)
  });
- const api={world:w,edge,parts,slab,time:0,left:0,knocked:[],
+ // Every blow is weighed where it lands. Only what falls can break: what still stands
+ // is untouched, because a result does not depend on what rests on it.
+ const rnd=random(opt.seed||1),blows=new Map();
+ const speed=(b,q,at)=>{
+  if(!q?.loose)return {x:0,y:0};
+  const c=b.getPosition();return {x:q.vx-q.va*(at.y-c.y),y:q.vy+q.va*(at.x-c.x)}
+ };
+ if(opt.breaks)w.on('post-solve',(c,hit)=>{
+  const js=hit.normalImpulses;let J=0;for(const j of js)J+=j||0;if(J<.02)return;
+  const A=c.getFixtureA().getBody(),B=c.getFixtureB().getBody(),a=A.getUserData(),b=B.getUserData();
+  const m=c.getWorldManifold(null);if(!m||!m.points.length)return;
+  const at={x:0,y:0};let J1=0;m.points.forEach((q,k)=>{const j=js[k]||0;if(!q||!j)return;at.x+=q.x*j;at.y+=q.y*j;J1+=j});if(!J1)return;
+  at.x/=J1;at.y/=J1;
+  const u=speed(A,a,at),t=speed(B,b,at),close=(u.x-t.x)*m.normal.x+(u.y-t.y)*m.normal.y;
+  if(close<1)return;
+  for(const [q,b0,o,sign] of [[a,A,B,-1],[b,B,A,1]]){
+   if(!q?.loose||q.gone||q.whole)continue;
+   const d=Math.sqrt(b0.getMass())*UNIT,share=J*close/2/b0.getMass()/(TOUGH*SIZE/d);
+   if(share<.12)continue;
+   q.worn+=share;
+   const old=blows.get(q);if(!old||old.share<share)blows.set(q,{share,J,at:{...at},n:{x:m.normal.x*sign,y:m.normal.y*sign},o,close})
+  }
+ });
+ const split=(q,hit)=>{
+  const b=q.b,d=Math.sqrt(b.getMass())*UNIT;
+  if(d<SMALLEST||parts.length>MOST)return;
+  const l=b.getLocalPoint(new P.Vec2(hit.at.x,hit.at.y)),at={x:l.x*UNIT+q.mid.x,y:l.y*UNIT+q.mid.y};
+  const xs=q.poly.map(p=>p.x),ys=q.poly.map(p=>p.y),W=Math.max(...xs)-Math.min(...xs),H=Math.max(...ys)-Math.min(...ys);
+  const n=Math.max(2,Math.min(9,Math.round(1.2+1.5*Math.sqrt(q.worn)+.28*Math.max(W/H,H/W))));
+  const cells=shatter(q.poly,at,n,rnd);if(cells.length<2)return;
+  // The contact pushed only until the piece gave way, so the rest of the push is taken
+  // back from both sides. What is left of the motion goes to the pieces unchanged.
+  const back=hit.J*(1-1/Math.sqrt(Math.max(1,q.worn))),point=new P.Vec2(hit.at.x,hit.at.y);
+  // If the other piece broke in the same instant, that has been done already.
+  if(!hit.o.getUserData()?.gone){
+   b.applyLinearImpulse(new P.Vec2(-hit.n.x*back,-hit.n.y*back),point,true);
+   if(hit.o.isDynamic())hit.o.applyLinearImpulse(new P.Vec2(hit.n.x*back,hit.n.y*back),point,true)
+  }
+  const spin=b.getAngularVelocity(),turn=b.getAngle();
+  q.gone=true;q.bits=[];
+  for(const cell of cells){
+   const mid=centre(cell),where=b.getWorldPoint(new P.Vec2((mid.x-q.mid.x)/UNIT,(mid.y-q.mid.y)/UNIT)),v=b.getLinearVelocityFromWorldPoint(where);
+   const body=w.createBody({type:'dynamic',position:where,angle:turn,angularDamping:.02});
+   body.createFixture({shape:new P.Polygon(cell.map(p=>new P.Vec2((p.x-mid.x)/UNIT,(p.y-mid.y)/UNIT))),density:1,friction:.55,restitution:.08});
+   body.setLinearVelocity(v);body.setAngularVelocity(spin);
+   const part={kind:q.kind,s:q.s,b:body,loose:true,home:q.home,poly:cell,mid,worn:0,shard:true,behind:q.behind,front:q.front,own:q.own};
+   body.setUserData(part);parts.push(part);q.bits.push(part)
+  }
+  // Chips fly from the blow on plain parabolas, too light to push anything.
+  for(let k=Math.min(9,3+Math.round(q.worn*2));k--;){
+   const t=(rnd()-.5)*2.6,f=hit.close*(.15+.5*rnd()),nx=hit.n.x*Math.cos(t)-hit.n.y*Math.sin(t),ny=hit.n.x*Math.sin(t)+hit.n.y*Math.cos(t);
+   api.chips.push({x:hit.at.x*UNIT,y:hit.at.y*UNIT,vx:nx*f*UNIT,vy:ny*f*UNIT,r:.7+1.1*rnd(),t:api.time})
+  }
+  w.destroyBody(b);api.broken.push(q);api.onbreak?.(q)
+ };
+ const api={world:w,edge,parts,slab,time:0,left:0,knocked:[],chips:[],broken:[],
   pose(q){const p=q.b.getPosition();return {x:p.x*UNIT,y:p.y*UNIT,rot:q.b.getAngle()}},
+  chip(c,t=api.time){t-=c.t;if(t<0)return null;const y=c.y+c.vy*t-G*UNIT*t*t/2;if(y>c.r)return {x:c.x+c.vx*t,y};const T=(c.vy+Math.sqrt(c.vy*c.vy+2*G*UNIT*Math.max(0,c.y-c.r)))/(G*UNIT);return {x:c.x+c.vx*T,y:c.r}},
   moved(q){const p=api.pose(q);return Math.hypot(p.x-q.home.x,p.y-q.home.y)+Math.abs(p.rot)*q.s.w/2},
   step(dt){
    api.left+=dt;
-   while(api.left>=TICK-1e-9){w.step(TICK,8,4);api.left-=TICK;api.time+=TICK;api.after?.()}
+   while(api.left>=TICK-1e-9){
+    if(opt.breaks)for(const q of parts)if(q.loose&&!q.gone){const u=q.b.getLinearVelocity();q.vx=u.x;q.vy=u.y;q.va=q.b.getAngularVelocity()}
+    w.step(TICK,8,4);api.left-=TICK;api.time+=TICK;
+    if(blows.size){for(const [q,hit] of blows)if(q.worn>=1)split(q,hit);blows.clear()}
+    api.after?.()
+   }
   },
   still(){return parts.every(q=>!q.loose||q.gone||!q.b.isAwake())}
  };
@@ -247,17 +352,18 @@ function world(P,plan,opt={}){
 function collapse(P,plan,standing,pulled,below,opt={}){
  const fallen=new Set(falls(below,standing,pulled)),up=new Set(standing),patience=opt.patience??.4;
  const gone=new Set(plan.slabs.map(s=>s.id).filter(v=>!up.has(v)));
- const sim=world(P,plan,{gone,wall:opt.wall,loose:(s,kind)=>fallen.has(kind==='slab'?s.id:s.user)});
- const block=sim.slab.get(pulled),lost=new Map(),legs=new Map();
+ const sim=world(P,plan,{gone,wall:opt.wall,breaks:opt.breaks!==false,seed:pulled+1,loose:(s,kind)=>fallen.has(kind==='slab'?s.id:s.user)});
+ const block=sim.slab.get(pulled);block.own=block.whole=true;
+ const lost=new Map(),legs=new Map();
  for(const q of sim.parts)if(q.kind==='post'&&q.loose){if(!legs.has(q.s.user))legs.set(q.s.user,[]);legs.get(q.s.user).push(q)}
  // The pulled block comes out in front of the page: it meets only its own supports,
  // the supports that stood on it, and the floor.
  sim.world.on('pre-solve',c=>{
   const A=c.getFixtureA().getBody(),B=c.getFixtureB().getBody(),a=A.getUserData(),b=B.getUserData();
-  if(!sim.out&&(A===sim.edge&&b===block||B===sim.edge&&a===block))c.setEnabled(false);
+  if(!sim.out&&(A===sim.edge&&b?.own||B===sim.edge&&a?.own))c.setEnabled(false);
   if(!a||!b)return;
   if(a.front&&!b.loose||b.front&&!a.loose)c.setEnabled(false);
-  const o=a===block?b:b===block?a:null;
+  const o=a.own?b.own?null:b:b.own?a:null;
   if(o&&!(o.kind==='post'&&(o.s.user===pulled||o.s.used===pulled)))c.setEnabled(false)
  });
  const hold=sim.world.createBody(),grip=opt.grip||{x:block.s.x,y:block.s.y};
@@ -269,8 +375,10 @@ function collapse(P,plan,standing,pulled,below,opt={}){
   }
   joint.setTarget(new P.Vec2(x/UNIT,y/UNIT))
  };
- sim.release=()=>{if(joint){sim.world.destroyJoint(joint);joint=null}};
+ sim.release=()=>{if(joint){sim.world.destroyJoint(joint);joint=null}block.whole=false};
  const waiting=new Set([...fallen].filter(v=>v!==pulled)),due=[],knocked=new Map();
+ // A block that has broken no longer stands, wherever its pieces are.
+ sim.onbreak=q=>{if(q.kind==='slab'&&!q.shard){waiting.delete(q.s.id);if(!lost.has(q.s.id))lost.set(q.s.id,sim.time)}};
  Object.assign(sim,{fallen,lost,block,pulled,out:false});
  sim.after=()=>{
   if(opt.auto){
@@ -285,7 +393,7 @@ function collapse(P,plan,standing,pulled,below,opt={}){
   // so that in the end all that fell lies on the floor.
   for(const q of sim.parts){
    const since=lost.get(q.kind==='slab'?q.s.id:q.s.user);
-   if(!q.loose||q.front||since===undefined||sim.time-since<.8)continue;
+   if(!q.loose||q.gone||q.front||since===undefined||sim.time-since<.8)continue;
    if(q.b.getLinearVelocity().length()<.9||sim.time-since>2.2){q.front=true;q.b.setAwake(true)}
   }
   for(const v of waiting){
@@ -296,7 +404,7 @@ function collapse(P,plan,standing,pulled,below,opt={}){
    const bad=legs.get(v).filter(l=>lost.has(l.s.used)),since=Math.min(Infinity,...bad.map(l=>lost.get(l.s.used)));
    if(knocked.has(v)){
     // A leg that is wedged against its neighbours gives up holding the block at all.
-    if(sim.time-knocked.get(v)>.9){for(const l of legs.get(v)){l.behind.add(v);l.b.setAwake(true)}q.b.setAwake(true)}
+    if(sim.time-knocked.get(v)>.9){for(const l of legs.get(v)){l.behind.add(v);if(!l.gone)l.b.setAwake(true)}q.b.setAwake(true)}
    }else if(sim.time-since>patience){
     // Starting beside the lost support makes the block tip instead of dropping flat.
     const from=bad[0].s.x;sim.knocked.push(v);knocked.set(v,sim.time);if(!lost.has(v))lost.set(v,sim.time);
@@ -306,12 +414,13 @@ function collapse(P,plan,standing,pulled,below,opt={}){
   }
  };
  const kick=({l,side})=>{
+  if(l.gone)return;
   for(let f=l.b.getFixtureList();f;f=f.getNext())f.setFriction(.02);
   for(let k=l.b.getContactList();k;k=k.next)k.contact.setFriction(.02);
   l.b.setAwake(true);l.b.setLinearVelocity(new P.Vec2(side*4,.4));l.b.setAngularVelocity(-side*3)
  };
  return sim
 }
-return {UNIT,G,world,collapse,HEAD,BLOCK,GAP,ROW,POST,reach,uses,supports,falls,choose,layout,random}
+return {UNIT,G,world,collapse,HEAD,BLOCK,GAP,ROW,POST,reach,uses,supports,falls,choose,layout,random,area,shatter,TOUGH,SIZE}
 })();
 if(typeof module!=='undefined')module.exports=towerCore;

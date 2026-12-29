@@ -177,7 +177,7 @@ function run(){
   const dt=Math.min(.034,(now-then)/1000)*pace();then=now;v.raf=0;
   if(v.sim){
    const s=v.sim;s.step(dt);
-   if(s.reel.length<900)s.reel.push(s.parts.map(q=>q.loose?s.pose(q):null));
+   if(s.reel.length<900){const f=s.parts.map(q=>q.loose&&!q.gone?s.pose(q):null);f.time=s.time;s.reel.push(f)}
    if(v.down?.tug&&s.out&&!v.down.done){v.down.done=true;commit(s.pulled);refresh()}
    if(s.out&&!v.down?.tug&&(s.time>4.6||s.time>1.6&&s.still())){v.fade+=dt/.7;if(v.fade>=1){v.sim=null;v.fade=0;refresh()}}
   }else if(v.back){
@@ -233,6 +233,18 @@ function post(c,s,p,look,alpha=1){
  for(const y of [-h/2,h/2-cap]){c.fillStyle=look.mark?look.fill:'#eef1f6';c.fillRect(-w/2,y,w,cap);c.strokeRect(-w/2,y,w,cap)}
  c.restore()
 }
+// A broken piece still shows its own part of the block's face, lettering included.
+function piece(c,q,p,look,alpha){
+ const z=v.z,cos=Math.cos(p.rot),sin=Math.sin(p.rot);
+ c.save();c.translate(X(p.x),Y(p.y));c.rotate(-p.rot);
+ const edge=()=>{c.beginPath();q.poly.forEach((a,k)=>{const x=(a.x-q.mid.x)*z,y=-(a.y-q.mid.y)*z;k?c.lineTo(x,y):c.moveTo(x,y)});c.closePath()};
+ c.save();edge();c.clip();
+ c.rotate(p.rot);c.translate(-X(p.x),-Y(p.y));
+ (q.kind==='slab'?slab:post)(c,q.s,{x:p.x-q.mid.x*cos+q.mid.y*sin,y:p.y-q.mid.x*sin-q.mid.y*cos,rot:p.rot},{...look,target:false},alpha);
+ c.restore();
+ if(q.kind==='slab'||q.s.direct){c.globalAlpha=alpha;c.strokeStyle=look.target?'#000':look.line;c.lineWidth=look.target?1.8:1.1*z;c.lineJoin='round';edge();c.stroke()}
+ c.restore()
+}
 function ghost(c,s){
  const z=v.z;c.save();c.translate(X(s.x),Y(s.y));c.setLineDash([2,4]);c.strokeStyle='#98a3b5';c.lineWidth=1;
  c.strokeRect(-s.w*z/2,-s.h*z/2,s.w*z,s.h*z);
@@ -267,12 +279,15 @@ function paint(){
  for(const s of v.plan.slabs)if(standing.has(s.id)&&!loose.has(s))slab(c,s,home(s),{...tint(s.id,falling,under),target:s.id===aim&&lit});
  if(film){
   const alpha=v.sim?1-Math.min(1,v.fade):1;
-  for(const kind of ['post','slab'])film.parts.forEach((q,k)=>{
-   if(!q.loose||q.kind!==kind||q===film.block)return;
-   (kind==='slab'?slab:post)(c,q.s,frame?frame[k]:film.pose(q),kind==='slab'?tint(q.s.id,film.fallen):{line:INK,fill:'#fff'},alpha)
+  for(const layer of ['post','slab','own'])film.parts.forEach((q,k)=>{
+   if(!q.loose||(q.own?'own':q.kind)!==layer)return;
+   const at=frame?frame[k]:q.gone?null:film.pose(q);if(!at)return;
+   const look=q.kind==='slab'?{...tint(q.s.id,film.fallen),target:!!q.own&&!v.back}:{line:INK,fill:'#fff'};
+   if(q.shard)piece(c,q,at,look,alpha);else (q.kind==='slab'?slab:post)(c,q.s,at,look,alpha)
   });
-  const k=film.parts.indexOf(film.block);
-  slab(c,film.block.s,frame?frame[k]:film.pose(film.block),{...tint(film.block.s.id,film.fallen),target:!v.back},alpha)
+  c.save();c.globalAlpha=alpha;c.fillStyle=INK;
+  for(const chip of film.chips){const q=film.chip(chip,frame?frame.time:film.time);if(q)c.fillRect(X(q.x)-chip.r*v.z,Y(q.y)-chip.r*v.z,2*chip.r*v.z,2*chip.r*v.z)}
+  c.restore()
  }
  // Uses that carry no weight, because a chain of other blocks already implies them.
  if(lit){
@@ -354,7 +369,7 @@ function list(){
   :`<p class="towerlist"><b>Towers:</b> ${known.map(([t,k])=>t===p?`<b aria-current="true">${esc(t.title)}</b>`:`<a href="#map/tower?root=${encodeURIComponent(t.tops[0])}" data-tower="open:${k}">${esc(t.title)}</a>`).join('&nbsp;<span aria-hidden="true">·</span> ')}&nbsp;<span aria-hidden="true">·</span> ${find}</p>`)
   +(p?`<p class="towerwhy"><span>${esc(p.why)}</span> ${!v.no.has(byName(p.pull))?'':button('pull:'+byName(p.pull),'Pull '+v.no.get(byName(p.pull))+', '+esc(title(byName(p.pull))),!v.standing.includes(byName(p.pull)))}</p>`:'');
  el('towerdock').innerHTML=`<div class="towerbar"><p id="towerline" role="status"></p><div class="toweracts">${button('pull','Pull it out')}${button('undo','Undo')}${button('reset','Reset')}${button('read','Read statement')}${button('root','Build its own tower')}</div></div>
- <p class="towercaption"><b>Figure 1.</b> A post stands under a result for each result that it needs. A dashed post, or a number in brackets, leads through results that are not shown. <span class="above">Orange</span> blocks rest on the one you point at, and <span class="below">blue</span> blocks hold it up. The blocks fall under gravity as stone would, with one rule added: a proof needs all of its supports, so when one goes, the others go too.</p>
+ <p class="towercaption"><b>Figure 1.</b> A post stands under a result for each result that it needs. A dashed post, or a number in brackets, leads through results that are not shown. <span class="above">Orange</span> blocks rest on the one you point at, and <span class="below">blue</span> blocks hold it up. The blocks fall under gravity as stone would, with one rule added: a proof needs all of its supports, so when one goes, the others go too. A falling block breaks where it is hit hard enough, after about half a storey of free fall for one of ordinary size. Larger blocks break more easily and small pieces less, as in real stone. What still stands never breaks, because a result does not depend on what rests on it.</p>
  <div class="wide"><table class="towertable"><thead><tr><th class="num">No.</th><th>Result</th><th class="kind">Kind</th><th>Uses</th><th class="num">Falls with it</th></tr></thead><tbody></tbody></table></div>`;
  rows();line()
 }

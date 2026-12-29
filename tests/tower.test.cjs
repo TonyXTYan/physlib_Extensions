@@ -16,7 +16,7 @@ const nodes = data.nodes.map(([name, lib, kind, m, summary], i) => ({
 }));
 for (const [a, b] of data.edges) { nodes[a].out.push(nodes[b]); nodes[b].inc.push(nodes[a]); }
 const idx = new Map(nodes.map(n => [n.name, n.i]));
-const { reach, supports, falls, choose, layout, world, collapse, random, UNIT, G, ROW, BLOCK } = core;
+const { reach, supports, falls, choose, layout, world, collapse, random, area, shatter, UNIT, G, ROW, BLOCK } = core;
 
 const WIDE = { width: 1060, label: i => Math.max(104, nodes[i].name.split('.').pop().length * 7 + 48) };
 const NARROW = { ...WIDE, width: 340, taller: 4 };
@@ -177,12 +177,51 @@ test('after any pull the dependents are down and the rest has not moved', () => 
       assert.deepEqual([...sim.fallen].sort(), [...down].sort());
       for (const [id, q] of sim.slab) {
         if (!down.has(id)) assert.ok(sim.moved(q) < 1e-6, 'a standing block moved');
-        else if (id !== i) assert.ok(q.home.y - sim.pose(q).y > 15, nodes[id].name + ' is still up');
+        else if (id !== i && !q.gone) assert.ok(q.home.y - sim.pose(q).y > 15, nodes[id].name + ' is still up after ' + nodes[i].name + ': ' + JSON.stringify([q.home, sim.pose(q)]));
       }
+      assert.ok(sim.broken.every(q => down.has(q.kind === 'slab' ? q.s.id : q.s.user)), 'a standing block broke');
       byRule += sim.knocked.length; all += down.size - 1;
     }
   }
   assert.ok(byRule < all * .6, 'gravity alone should bring down a good part: ' + byRule + ' of ' + all);
+});
+
+test('the cells of a break tile the piece exactly', () => {
+  const rnd = random(5), inside = (p, x, y) => p.every((a, k) => { const b = p[(k + 1) % p.length]; return (b.x - a.x) * (y - a.y) - (b.y - a.y) * (x - a.x) >= 0; });
+  for (const [w, h] of [[160, 38], [500, 38], [14, 300], [40, 32]]) for (let k = 0; k < 40; k++) {
+    const p = [{ x: -w / 2, y: -h / 2 }, { x: w / 2, y: -h / 2 }, { x: w / 2, y: h / 2 }, { x: -w / 2, y: h / 2 }];
+    const cells = shatter(p, { x: (rnd() - .5) * w, y: -h / 2 }, 2 + k % 8, rnd);
+    assert.ok(Math.abs(cells.reduce((a, c) => a + area(c), 0) - w * h) < 1e-6 * w * h + 1e-3 * cells.length);
+    for (const c of cells) assert.ok(c.length >= 3 && c.length <= 8);
+    for (let m = 0; m < 20; m++) { const x = (rnd() - .5) * w, y = (rnd() - .5) * h; assert.ok(cells.filter(c => inside(c, x, y)).length <= 1); }
+  }
+});
+
+test('a low drop leaves a block whole, a high one breaks it, and mass and momentum are kept', () => {
+  const plan = (y, w = 160) => ({ slabs: [{ id: 1, x: 0, y: BLOCK / 2 + y, w, h: BLOCK }], posts: [] });
+  const broken = (y, w) => { const sim = world(planck, plan(y, w), { breaks: true }); for (let k = 0; k < 180; k++) sim.step(1 / 60); return sim.broken.length; };
+  assert.equal(broken(25), 0); assert.ok(broken(200) > 0);
+  // Larger pieces are weaker.
+  assert.equal(broken(40, 90), 0); assert.ok(broken(40, 500) > 0);
+  // Two blocks that meet in mid air, far above the floor: only gravity changes the total.
+  const pair = { slabs: [{ id: 1, x: 0, y: 6000, w: 160, h: BLOCK }, { id: 2, x: 50, y: 6100, w: 200, h: BLOCK }], posts: [] };
+  const sim = world(planck, pair, { breaks: true }), live = () => sim.parts.filter(q => !q.gone);
+  const total = () => live().reduce((a, q) => { const v = q.b.getLinearVelocity(), m = q.b.getMass(); return [a[0] + m, a[1] + m * v.x, a[2] + m * v.y]; }, [0, 0, 0]);
+  const energy = () => live().reduce((a, q) => { const v = q.b.getLinearVelocity(), w = q.b.getAngularVelocity(), y = q.b.getPosition().y; return a + q.b.getMass() * (v.lengthSquared() / 2 + G * y) + q.b.getInertia() * w * w / 2; }, 0);
+  sim.slab.get(2).b.setLinearVelocity(new planck.Vec2(0, -12));
+  const [m, px, py] = total(), e = energy();
+  for (let k = 0; k < 60; k++) sim.step(1 / 60);
+  assert.ok(sim.broken.length > 0);
+  const [m2, px2, py2] = total();
+  assert.ok(Math.abs(m2 - m) < 2e-3 * m, 'mass ' + m2 / m);
+  assert.ok(Math.abs(px2 - px) < .02 * Math.abs(py), 'sideways'); assert.ok(Math.abs(py2 - (py - m * G * sim.time)) < .02 * Math.abs(py), 'downwards');
+  assert.ok(energy() < e * 1.001, 'a break releases no energy');
+});
+
+test('the same pull breaks the same way each time', () => {
+  const t = presets[1], links = supports(nodes, t.shown), plan = layout(t.shown, links.edges, WIDE);
+  const run = () => { const sim = collapse(planck, plan, t.shown, idx.get(t.pull), links.below, { wall: 545, auto: 1 }); for (let k = 0; k < 120; k++) sim.step(1 / 60); return sim.parts.map(q => q.gone ? 0 : Math.round(sim.pose(q).x * 100)); };
+  const a = run(); assert.ok(a.includes(0)); assert.deepEqual(run(), a);
 });
 
 test('click, Undo and Reset work during and after a collapse', () => {

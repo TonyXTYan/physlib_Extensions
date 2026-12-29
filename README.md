@@ -24,7 +24,9 @@ between current branches.
 fall. A post joins a result to each result it needs. It is left out where a chain of other posts already
 implies the use, and dashed where the use passes through results that are not shown. The rigid bodies
 come from Box2D, through [planck.js](https://github.com/piqnt/planck.js) 1.4.2 (MIT licence, kept in
-`vendor/planck.min.js`), which loads only when the Tower is opened. The towers offered first are the
+`vendor/planck.min.js`), which loads only when the Tower is opened. Falling pieces break when a blow
+brings them more energy per unit of mass than `TOUGH * SIZE / d`, so larger pieces are weaker, and the
+break keeps mass and momentum. `TOUGH` is a chosen number, not a measured one. The towers offered first are the
 list `TOWERS` at the top of `tower.js`; check their Lean names when the snapshot changes.
 
 ## Deployment
