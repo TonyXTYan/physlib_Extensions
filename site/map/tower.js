@@ -234,6 +234,9 @@ function tally(s){
  let n=0;for(let k=0;3*k<s.now.at.length;k++)if(s.parts[k].shard&&s.now.at[3*k]===s.now.at[3*k])n++;
  if(n&&v.last&&!/pieces\.$/.test(v.last)){v.last+=' It broke into '+fmt(n)+' pieces.';line()}
 }
+// A dragged block counts as pulled once the physics says that it is out. That answer can come
+// between two pictures, so a pointer that is let go asks too.
+function landed(d=v.down){if(d?.tug&&v.sim?.out&&!d.done){d.done=true;commit(v.sim.pulled);refresh()}}
 function run(){
  if(v.raf)return;
  let then=performance.now(),seen=then,owed=0;v.late=beat;v.load=v.heavy=v.peak=v.prompt=0;
@@ -243,7 +246,7 @@ function run(){
    const s=v.sim;owed=Math.min(.034,owed+dt);
    if(!s.busy){s.busy=true;s.span=owed;const step={act:'step',id:s.id,dt:owed,most:limit(),total:total(),tug:s.tug};owed=0;ask(step)}
    if(s.fresh){s.fresh=false;budget(now-seen);seen=now}
-   if(v.down?.tug&&s.out&&!v.down.done){v.down.done=true;commit(s.pulled);refresh()}
+   landed();
    if(s.out&&!v.down?.tug&&(s.time>LONG||s.time>4.6&&!s.owed||s.time>1.6&&s.rest)){if(!v.fade)tally(s);v.fade+=dt/.7;if(v.fade>=1){settle();refresh()}}
   }else if(v.back){
    v.back.at-=dt*Math.max(192,v.back.film.reel.length/1.6);if(v.back.at<=0)settle()
@@ -566,6 +569,7 @@ function lift(){
  const d=v.down;v.down=null;canvas.style.cursor='default';if(!d)return;
  if(d.tug){
   v.sim?.release();
+  landed(d);
   // Let go too soon and the block goes back where it was.
   if(v.sim&&!v.sim.out){const film=v.sim;settle();v.back={film,at:film.reel.length-1};run()}
   return

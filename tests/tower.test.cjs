@@ -264,7 +264,7 @@ test('click, Undo and Reset work during and after a collapse', () => {
   p.frames(20); p.key('u');
   assert.equal(view.standing.length, n);
   p.frames(400);
-  assert.equal(view.sim, null); assert.equal(view.back, null);
+  assert.ok(!view.sim); assert.ok(!view.back);
   tower.pull(pull); p.frames(30); p.key('r');
   assert.equal(view.standing.length, n);
   p.frames(400);
@@ -282,12 +282,26 @@ test('a block can be dragged out, and one let go too soon goes back', () => {
   const to = dx => ({ clientX: at.clientX + dx, clientY: at.clientY - 4 });
   p.send('pointerdown', at); p.send('pointermove', to(9)); p.frames(6); p.send('pointerup', to(9));
   p.frames(300);
-  assert.equal(view.standing.length, n); assert.equal(view.past.length, 0); assert.equal(view.sim, null);
+  assert.equal(view.standing.length, n); assert.equal(view.past.length, 0); assert.ok(!view.sim);
   p.send('pointerdown', at);
   for (let k = 1; k <= 20; k++) { p.send('pointermove', to(k * 9)); p.frames(2); }
   assert.equal(view.standing.length, n - goes(presets[0]));
   p.send('pointerup', to(180)); p.frames(600);
-  assert.equal(view.sim, null); assert.equal(view.past.length, 1);
+  assert.ok(!view.sim); assert.equal(view.past.length, 1);
+});
+
+test('a block let go between an answer from the worker and the next picture is pulled, once', () => {
+  const p = page(), { view, tower } = p;
+  tower.show();
+  const at = p.where(idx.get(presets[0].pull)), to = dx => ({ clientX: at.clientX + dx, clientY: at.clientY });
+  p.send('pointerdown', at); p.send('pointermove', to(260));
+  // The answer that says the block is out comes after the picture is drawn, so nothing has been counted yet.
+  const { sim } = view, take = sim.take; sim.take = m => take({ ...m, out: false }); p.frames(30);
+  assert.equal(sim.out, false); sim.take = take; p.frames(0); sim.out = true;
+  p.send('pointerup', to(260));
+  assert.equal(view.past.length, 1); assert.equal(view.standing.length, view.shown.length - goes(presets[0]));
+  p.frames(700); assert.equal(view.past.length, 1); assert.ok(!view.sim, 'it has come to rest');
+  p.key('u'); assert.equal(view.standing.length, view.shown.length);
 });
 
 test('on a touch screen the first tap looks and the second pulls', () => {
@@ -364,7 +378,7 @@ test('the physics runs in a worker, and in the page where there is none', async 
     const deliver = async () => { while (mail.length) mail.shift()(); for (let k = 0; k < 5; k++) await null; };
     tower.show();
     tower.pull(idx.get(presets[0].pull)); // nothing to run it yet, so it is immediate
-    assert.equal(view.sim, null); tower.undo();
+    assert.ok(!view.sim); tower.undo();
     await deliver();
     tower.pull(idx.get(presets[0].pull));
     assert.ok(view.sim);
@@ -377,12 +391,12 @@ test('the physics runs in a worker, and in the page where there is none', async 
       // Late answers do not hold up the page, and a worker that stops is replaced.
       const time = view.sim.time; p.frames(3); assert.equal(view.sim.time, time);
       await deliver();
-      worker.onerror({}); assert.equal(view.sim, null); assert.ok(ended);
+      worker.onerror({}); assert.ok(!view.sim); assert.ok(ended);
       tower.reset(); for (let k = 0; k < 200 && view.back; k++) p.frames(1);
       tower.pull(idx.get(presets[0].pull)); p.frames(1); assert.ok(view.sim.time > 0, 'goes on in the page');
     }
     for (let k = 0; k < 400 && view.sim; k++) { p.frames(1); await deliver(); }
-    assert.equal(view.sim, null);
+    assert.ok(!view.sim);
     assert.match(view.last, /It broke into [\d,]+ pieces\.$/);
     return view;
   };
@@ -426,7 +440,7 @@ test('nothing sinks through the ground, or out past the walls', () => {
 test('with reduced motion a pull is immediate', () => {
   const p = page(1100, { still: true });
   p.tower.show(); p.tower.pull(idx.get(presets[0].pull));
-  assert.equal(p.view.sim, null); assert.equal(p.view.standing.length, p.view.shown.length - goes(presets[0]));
+  assert.ok(!p.view.sim); assert.equal(p.view.standing.length, p.view.shown.length - goes(presets[0]));
   p.key('u'); assert.equal(p.view.standing.length, p.view.shown.length);
 });
 
@@ -438,7 +452,7 @@ test('with reduced motion a block dragged clear is pulled at once, and a short d
   drag(12, 'pointerup'); assert.equal(view.standing.length, n);
   drag(100, 'pointercancel'); assert.equal(view.standing.length, n);
   drag(100, 'pointerup');
-  assert.equal(view.sim, null); assert.equal(view.past.length, 1);
+  assert.ok(!view.sim); assert.equal(view.past.length, 1);
   assert.equal(view.standing.length, n - goes(presets[0]));
 });
 
@@ -469,7 +483,7 @@ test('a tower keeps its state when the reader leaves and comes back, and any res
   const p = page(), { tower, view, context } = p;
   tower.show(); tower.pull(idx.get(presets[0].pull)); p.frames(20);
   const left = view.standing.length;
-  tower.hide(); context.state.layout = 'grid'; assert.equal(view.sim, null);
+  tower.hide(); context.state.layout = 'grid'; assert.ok(!view.sim);
   context.state.layout = 'tower'; tower.show(); assert.equal(view.standing.length, left);
   tower.open('PhyslibColdAtoms.hasSum_log');
   assert.equal(view.shown.length, 1); assert.equal(view.past.length, 0);
