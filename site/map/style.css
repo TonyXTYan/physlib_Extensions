@@ -595,3 +595,33 @@ button.flow-end:enabled:hover { background:none; color:#0000ee; text-decoration:
  .flow-end::after { width:4px }
  .flow-options select { font-size:.9rem }
 }
+
+/* The tower. Its table and caption are plain HTML, set like a figure in a paper. */
+#board.tower-mode #stage { height:auto; min-height:100px; margin:4px 0 0 }
+#board.tower-mode :is(#graph,#overlay,#labels,#tip,#axis) { display:none }
+.expanded #workspace #board.tower-mode { overflow-y:auto }
+.expanded #board.tower-mode #stage { flex:1 0 0px }
+.expanded #board.tower-mode :is(.towercaption,.wide) { display:none }
+#towercanvas { position:relative; height:auto; touch-action:pan-y; user-select:none; -webkit-user-select:none }
+#towercanvas:focus-visible { outline:1px dotted #000; outline-offset:-2px }
+.towerlist,.towerwhy { margin:.35em 0; line-height:1.5 }
+.towerlist select { padding:3px 28px 3px 8px; margin:0 .2em; max-width:15em }
+.towerwhy { display:flex; flex-wrap:wrap; align-items:center; gap:.3em .7em }
+.towerwhy button { min-height:30px; padding:1px 9px }
+.towerbar { display:flex; flex-wrap:wrap; gap:6px 18px; align-items:center; justify-content:space-between; padding:8px 0; border-bottom:1px solid var(--hair) }
+.towerbar p { margin:0; flex:1 1 20em; min-height:2.8em; display:flex; align-items:center }
+.towerbar p>b { white-space:nowrap; margin-right:.35em }
+.toweracts { display:flex; flex-wrap:wrap; gap:6px }
+.toweracts button { min-height:36px }
+.towercaption { max-width:52em; font-size:.94rem; line-height:1.4 }
+.towertable { width:100%; margin:.6em 0 1em; font-size:.96rem }
+.towertable :is(td,th) { padding:5px 10px }
+.towertable .fell { color:#6b7688; text-decoration:line-through }
+.towertable .fell a { color:inherit }
+.towertable .kind { white-space:nowrap }
+@media (max-width:740px) {
+ .towertable .kind { display:none }
+ .towertable :is(td,th) { padding:6px 5px }
+ .towertable code { display:block }
+ .toweracts button { min-height:42px; padding-inline:9px }
+}

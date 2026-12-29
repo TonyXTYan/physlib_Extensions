@@ -14,6 +14,8 @@
 <script defer src="flow.js"></script>
 <script defer src="foundations.js"></script>
 <script defer src="bookmarks.js"></script>
+<script defer src="tower-core.js"></script>
+<script defer src="tower.js"></script>
 <script defer src="app.js"></script>
 </head>
 <body bgcolor="#ffffff" text="#000000" link="#0000ee" vlink="#551a8b" alink="#ff0000">
@@ -49,14 +51,17 @@
 <div id="board">
 <div id="focusbar" hidden></div>
 <div class="legendbar"><div id="heading"></div><div id="key"></div></div>
+<div id="towerpick" hidden></div>
 <div id="axis" hidden aria-hidden="true"></div>
 <div id="stage">
 <canvas id="graph" aria-label="Dependency graph. In grid view, use the arrow keys to move and Enter to select. Search and the list reach the same results."></canvas>
 <canvas id="overlay" aria-hidden="true"></canvas>
+<canvas id="towercanvas" hidden aria-label="A tower of results. Arrow keys move between blocks, Enter pulls one out, U undoes, R resets and I opens the statement. The table below lists the same results."></canvas>
 <div id="labels"></div><span id="location" aria-hidden="true"></span>
 <div id="tip" hidden></div>
 <div id="loading" role="status">Loading the map&hellip;</div>
 </div>
+<div id="towerdock" hidden></div>
 <div class="maptools">
 <select id="jump" aria-label="Jump to a library" hidden></select>
 <button class="textlink" data-do="top">Back to top</button>

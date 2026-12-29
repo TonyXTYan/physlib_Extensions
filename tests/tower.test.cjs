@@ -1,0 +1,399 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const map = path.join(__dirname, '../site/map');
+const read = file => fs.readFileSync(path.join(map, file), 'utf8');
+const core = require('../site/map/tower-core.js');
+const planck = require('../site/map/vendor/planck.min.js');
+const data = JSON.parse(read('data/index.json'));
+
+const nodes = data.nodes.map(([name, lib, kind, m, summary], i) => ({
+  i, name, lib, kind, summary, ext: lib >= 6, type: kind === 'theorem' ? 0 : ['def', 'abbrev'].includes(kind) ? 1 : 2,
+  headline: /^\*\*(.+?)\*\*/.exec(summary)?.[1] || '', out: [], inc: []
+}));
+for (const [a, b] of data.edges) { nodes[a].out.push(nodes[b]); nodes[b].inc.push(nodes[a]); }
+const idx = new Map(nodes.map(n => [n.name, n.i]));
+const { reach, supports, falls, choose, layout, world, collapse, random, area, shatter, UNIT, G, ROW, BLOCK } = core;
+
+const WIDE = { width: 1060, label: i => Math.max(104, nodes[i].name.split('.').pop().length * 7 + 48) };
+const NARROW = { ...WIDE, width: 340, taller: 4 };
+
+// ---- The page's own view, with the few pieces of a document that it touches ----
+function page(width = 1100, { still = false } = {}) {
+  const parts = new Map();
+  const element = key => {
+    if (parts.has(key)) return parts.get(key);
+    const classes = new Set(), on = {};
+    const node = {
+      key, hidden: false, innerHTML: '', textContent: '', value: 'normal', style: {}, dataset: {}, disabled: false,
+      clientWidth: width, clientHeight: 500, width: 0, height: 0, on,
+      classList: { add: c => classes.add(c), remove: c => classes.delete(c), contains: c => classes.has(c), toggle() {} },
+      addEventListener: (type, f) => { on[type] = f; }, setPointerCapture() {}, focus() {}, scrollIntoView() {},
+      querySelector: selector => element(key + ' ' + selector),
+      getBoundingClientRect: () => ({ left: 0, top: 0 }),
+      getContext: () => new Proxy({}, { get: (t, k) => k in t ? t[k] : k === 'measureText' ? s => ({ width: String(s).length * 7 }) : () => {}, set: (t, k, v) => { t[k] = v; return true; } })
+    };
+    parts.set(key, node);
+    return node;
+  };
+  let clock = 0, queue = [];
+  const context = {
+    console, Promise, planck, nodes, idx, repos: data.repos, colors: data.repos.map(() => '#000'),
+    state: { view: 'map', layout: 'tower', method: 'graph', towerRoot: '', sel: -1 },
+    motion: { media: { matches: still } }, el: element,
+    document: { body: element('body'), createElement: element, head: { append() {} } },
+    window: { innerWidth: width, devicePixelRatio: 1 }, performance: { now: () => clock },
+    requestAnimationFrame: f => { queue.push(f); return queue.length; }, cancelAnimationFrame() { queue = []; },
+    esc: String, fmt: String, short: n => n.name.split('.').pop(), dot: () => '', kindLabel: String,
+    resultLink: (n, text) => text, inspected: [], inspect(i) { context.inspected.push(i); }, closeInspector() {}, updateURL() {},
+    mapBookmark: vm.runInNewContext(read('bookmarks.js') + '\nmapBookmark')
+  };
+  vm.runInNewContext(read('tower-core.js') + '\n' + read('tower.js') + '\nthis.tower=tower;this.TOWERS=TOWERS', context);
+  const { tower } = context, canvas = element('towercanvas');
+  const event = extra => ({ button: 0, pointerId: 1, pointerType: 'mouse', preventDefault() {}, stopPropagation() {}, ...extra });
+  return {
+    context, tower, view: tower.view, element,
+    frames(k) { while (k-- && queue.length) { clock += 1000 / 60; const now = queue; queue = []; now.forEach(f => f(clock)); } return queue.length; },
+    where(i) { const v = tower.view, s = v.plan.slabs.find(b => b.id === i); return { clientX: v.w / 2 + v.panX + s.x * v.z, clientY: v.h - 26 - s.y * v.z }; },
+    send(type, extra) { canvas.on[type](event(extra)); },
+    key(k) { tower.key(event({ key: k })); }
+  };
+}
+const { TOWERS } = page().context;
+// How many blocks go when the suggested one is pulled, worked out from the graph alone.
+const goes = t => t.shown.filter(i => reach(nodes, i).has(idx.get(t.pull))).length;
+const presets = TOWERS.map(t => ({ ...t, shown: [...t.tops, ...t.show].map(n => idx.get(n)) }));
+
+test('every chosen tower exists in the snapshot and its pull has an effect', () => {
+  assert.ok(presets.length >= 8);
+  const libraries = new Set();
+  for (const t of presets) {
+    assert.ok(t.shown.every(i => i >= 0), t.title);
+    assert.equal(new Set(t.shown).size, t.shown.length, t.title);
+    const cone = new Set(t.tops.flatMap(n => [...reach(nodes, idx.get(n))]));
+    for (const i of t.shown) { assert.ok(cone.has(i), t.title + ' ' + nodes[i].name); assert.ok(t.names[nodes[i].name], nodes[i].name); }
+    assert.ok(falls(supports(nodes, t.shown).below, t.shown, idx.get(t.pull)).length >= 4, t.title);
+    libraries.add(nodes[t.shown[0]].lib);
+  }
+  assert.ok(libraries.size >= 4);
+});
+
+const pick = random(20);
+const local = nodes.filter(n => !n.ext && n.out.length > 2);
+const samples = Array.from({ length: 36 }, () => local[Math.floor(pick() * local.length)].i);
+
+test('what falls is exactly what depends on the pulled result in the full graph', () => {
+  for (const shown of [...presets.map(t => t.shown), ...samples.map(i => choose(nodes, [i], 14).shown)]) {
+    const { below } = supports(nodes, shown);
+    for (const i of shown) {
+      const down = falls(below, shown, i).sort((a, b) => a - b);
+      assert.deepEqual(down, shown.filter(u => reach(nodes, u).has(i)).sort((a, b) => a - b));
+    }
+  }
+});
+
+test('posts are the uses that no longer chain implies, and dashed ones skip hidden results', () => {
+  for (const shown of [...presets.map(t => t.shown), ...samples.map(i => choose(nodes, [i], 14).shown)]) {
+    const { edges, below } = supports(nodes, shown), all = new Set(edges.map(e => e.user + ' ' + e.used));
+    for (const e of edges) {
+      assert.equal(e.direct, nodes[e.user].out.some(v => v.i === e.used));
+      assert.ok(!shown.some(w => w !== e.user && w !== e.used && below.get(e.user).has(w) && below.get(w).has(e.used)));
+    }
+    for (const u of shown) for (const v of nodes[u].out) if (shown.includes(v.i) && !all.has(u + ' ' + v.i)) {
+      assert.ok(shown.some(w => below.get(u).has(w) && below.get(w).has(v.i)), 'a direct use without a post is implied by a chain');
+    }
+  }
+});
+
+test('a small proof is shown whole and a large one is a sample with its top', () => {
+  for (const i of samples) {
+    const { shown, cone } = choose(nodes, [i], 14), whole = reach(nodes, i);
+    assert.equal(cone, whole.size);
+    assert.ok(shown.length <= 14 && shown[0] === i || shown.includes(i));
+    assert.ok(shown.every(v => whole.has(v)));
+    if (whole.size <= 14) assert.equal(shown.length, whole.size);
+  }
+});
+
+function eachPlan(check) {
+  for (const size of [WIDE, NARROW]) for (const shown of [...presets.map(t => t.shown), ...samples.map(i => choose(nodes, [i], size.width < 500 ? 9 : 14).shown)]) {
+    const links = supports(nodes, shown);
+    check(layout(shown, links.edges, size), links, shown);
+  }
+}
+
+test('blocks never touch, and a post meets exactly the two results it joins', () => {
+  eachPlan(({ slabs, posts, clash }, { edges }) => {
+    assert.equal(clash, 0);
+    const at = new Map(slabs.map(s => [s.id, s]));
+    slabs.forEach((a, k) => { for (const b of slabs.slice(k + 1)) {
+      assert.ok(Math.abs(a.y - b.y) >= ROW - 1e-6 || Math.abs(a.x - b.x) > (a.w + b.w) / 2 + 8, 'two blocks touch');
+    } });
+    assert.equal(posts.length, edges.length);
+    for (const p of posts) {
+      const u = at.get(p.user), v = at.get(p.used);
+      assert.ok(Math.abs(p.y + p.h / 2 - (u.y - BLOCK / 2)) < 1e-6 && Math.abs(p.y - p.h / 2 - (v.y + BLOCK / 2)) < 1e-6);
+      for (const s of [u, v]) assert.ok(p.x - p.w / 2 >= s.x - s.w / 2 - .01 && p.x + p.w / 2 <= s.x + s.w / 2 + .01, 'a post overhangs its block');
+      const crossed = slabs.filter(s => s !== u && s !== v && Math.abs(s.x - p.x) < (s.w + p.w) / 2 && s.y < u.y && s.y > v.y).map(s => s.id);
+      assert.deepEqual([...p.behind].sort(), crossed.sort(), 'a post that passes behind a block is marked');
+    }
+  });
+});
+
+test('free fall and tipping agree with mechanics', () => {
+  const lone = { slabs: [{ id: 1, x: 0, y: 900, w: 120, h: BLOCK }], posts: [] };
+  const drop = world(planck, lone);
+  for (let k = 0; k < 24; k++) drop.step(1 / 60);
+  const expected = 900 - .5 * G * UNIT * .4 ** 2;
+  assert.ok(Math.abs(drop.pose(drop.parts[0]).y - expected) < 4, 'free fall');
+  // A block on one post stands while its middle is over the post, and tips when it is not.
+  const on = offset => {
+    const plan = { slabs: [{ id: 1, x: 0, y: 19, w: 200, h: BLOCK }, { id: 2, x: offset, y: 89, w: 120, h: BLOCK }], posts: [{ user: 2, used: 1, x: 0, y: 54, w: 24, h: 32, behind: [] }] };
+    const sim = world(planck, plan);
+    for (let k = 0; k < 180; k++) sim.step(1 / 60);
+    return sim.moved(sim.slab.get(2));
+  };
+  assert.ok(on(9) < 1.5);
+  assert.ok(on(17) > 20);
+});
+
+test('every tower stands by itself, with nothing pinned', () => {
+  eachPlan(plan => {
+    const sim = world(planck, plan);
+    for (let k = 0; k < 120; k++) sim.step(1 / 60);
+    for (const q of sim.parts) assert.ok(sim.moved(q) < 3.5, 'drift ' + sim.moved(q));
+  });
+});
+
+test('after any pull the dependents are down and the rest has not moved', () => {
+  let byRule = 0, all = 0;
+  for (const t of presets) {
+    const links = supports(nodes, t.shown), plan = layout(t.shown, links.edges, WIDE);
+    for (const i of t.shown) {
+      const sim = collapse(planck, plan, t.shown, i, links.below, { wall: 545, auto: 1 });
+      const down = new Set(falls(links.below, t.shown, i));
+      const up = () => [...sim.slab].some(([id, q]) => down.has(id) && id !== i && !q.gone && q.home.y - sim.pose(q).y <= 15);
+      // At most 4.5 s, and less once every dependent is down.
+      for (let k = 0; k < 270 && (k < 60 || k % 10 || up()); k++) sim.step(1 / 60);
+      assert.deepEqual([...sim.fallen].sort(), [...down].sort());
+      for (const [id, q] of sim.slab) {
+        if (!down.has(id)) assert.ok(sim.moved(q) < 1e-6, 'a standing block moved');
+        else if (id !== i && !q.gone) assert.ok(q.home.y - sim.pose(q).y > 15, nodes[id].name + ' is still up after ' + nodes[i].name + ': ' + JSON.stringify([q.home, sim.pose(q)]));
+      }
+      assert.ok(sim.broken.every(q => down.has(q.kind === 'slab' ? q.s.id : q.s.user)), 'a standing block broke');
+      byRule += sim.knocked.length; all += down.size - 1;
+    }
+  }
+  assert.ok(byRule < all * .6, 'gravity alone should bring down a good part: ' + byRule + ' of ' + all);
+});
+
+test('the cells of a break tile the piece exactly', () => {
+  const rnd = random(5), inside = (p, x, y) => p.every((a, k) => { const b = p[(k + 1) % p.length]; return (b.x - a.x) * (y - a.y) - (b.y - a.y) * (x - a.x) >= 0; });
+  for (const [w, h] of [[160, 38], [500, 38], [14, 300], [40, 32]]) for (let k = 0; k < 40; k++) {
+    const p = [{ x: -w / 2, y: -h / 2 }, { x: w / 2, y: -h / 2 }, { x: w / 2, y: h / 2 }, { x: -w / 2, y: h / 2 }];
+    const cells = shatter(p, { x: (rnd() - .5) * w, y: -h / 2 }, 2 + k % 8, rnd);
+    assert.ok(Math.abs(cells.reduce((a, c) => a + area(c), 0) - w * h) < 1e-6 * w * h + 1e-3 * cells.length);
+    for (const c of cells) assert.ok(c.length >= 3 && c.length <= 8);
+    for (let m = 0; m < 20; m++) { const x = (rnd() - .5) * w, y = (rnd() - .5) * h; assert.ok(cells.filter(c => inside(c, x, y)).length <= 1); }
+  }
+});
+
+test('a low drop leaves a block whole, a high one breaks it, and mass and momentum are kept', () => {
+  const plan = (y, w = 160) => ({ slabs: [{ id: 1, x: 0, y: BLOCK / 2 + y, w, h: BLOCK }], posts: [] });
+  const broken = (y, w) => { const sim = world(planck, plan(y, w), { breaks: true }); for (let k = 0; k < 180; k++) sim.step(1 / 60); return sim.broken.length; };
+  assert.equal(broken(12), 0); assert.ok(broken(100) > 0);
+  // Larger pieces are weaker.
+  assert.equal(broken(18, 90), 0); assert.ok(broken(18, 500) > 0);
+  // Two blocks that meet in mid air, far above the floor: only gravity changes the total.
+  const pair = { slabs: [{ id: 1, x: 0, y: 6000, w: 160, h: BLOCK }, { id: 2, x: 50, y: 6100, w: 200, h: BLOCK }], posts: [] };
+  const sim = world(planck, pair, { breaks: true }), live = () => sim.parts.filter(q => !q.gone);
+  const total = () => live().reduce((a, q) => { const v = q.b.getLinearVelocity(), m = q.b.getMass(); return [a[0] + m, a[1] + m * v.x, a[2] + m * v.y]; }, [0, 0, 0]);
+  const energy = () => live().reduce((a, q) => { const v = q.b.getLinearVelocity(), w = q.b.getAngularVelocity(), y = q.b.getPosition().y; return a + q.b.getMass() * (v.lengthSquared() / 2 + G * y) + q.b.getInertia() * w * w / 2; }, 0);
+  sim.slab.get(2).b.setLinearVelocity(new planck.Vec2(0, -12));
+  const [m, px, py] = total(), e = energy();
+  for (let k = 0; k < 60; k++) sim.step(1 / 60);
+  assert.ok(sim.broken.length > 0);
+  const [m2, px2, py2] = total();
+  assert.ok(Math.abs(m2 - m) < 2e-3 * m, 'mass ' + m2 / m);
+  assert.ok(Math.abs(px2 - px) < .02 * Math.abs(py), 'sideways'); assert.ok(Math.abs(py2 - (py - m * G * sim.time)) < .02 * Math.abs(py), 'downwards');
+  assert.ok(energy() < e * 1.001, 'a break releases no energy');
+});
+
+test('the same pull breaks the same way each time', () => {
+  const t = presets[1], links = supports(nodes, t.shown), plan = layout(t.shown, links.edges, WIDE);
+  const run = () => { const sim = collapse(planck, plan, t.shown, idx.get(t.pull), links.below, { wall: 545, auto: 1 }); for (let k = 0; k < 120; k++) sim.step(1 / 60); return sim.parts.map(q => q.gone ? 0 : Math.round(sim.pose(q).x * 100)); };
+  const a = run(); assert.ok(a.includes(0)); assert.deepEqual(run(), a);
+});
+
+test('broken pieces break again, several times over, and stay within the limit', () => {
+  for (const t of [presets[0], presets[5]]) {
+    const links = supports(nodes, t.shown), plan = layout(t.shown, links.edges, WIDE);
+    const sim = collapse(planck, plan, t.shown, idx.get(t.pull), links.below, { wall: 545, auto: 1 });
+    let most = 0;
+    for (let k = 0; k < 200; k++) { sim.step(1 / 60); most = Math.max(most, sim.world.getBodyCount()); }
+    assert.ok(Math.max(...sim.broken.map(q => q.age || 0)) >= 4, 'at least five breaks in a row');
+    assert.ok(most <= 330, most + ' bodies');
+    const whole = sim.parts.filter(q => !q.shard).reduce((a, q) => a + area(q.poly), 0);
+    const left = sim.parts.filter(q => !q.gone).reduce((a, q) => a + area(q.poly), 0);
+    assert.ok(Math.abs(left / whole - 1) < 1e-3, 'nothing is lost');
+  }
+});
+
+test('click, Undo and Reset work during and after a collapse', () => {
+  const p = page(), { view, tower } = p;
+  tower.show();
+  const t = presets[0], pull = idx.get(t.pull), n = view.shown.length;
+  assert.equal(view.root, t.tops[0]);
+  p.send('pointermove', p.where(pull));
+  assert.equal(view.hover, pull);
+  p.send('pointerdown', p.where(pull)); p.send('pointerup', p.where(pull));
+  assert.equal(view.standing.length, n - goes(presets[0]));
+  p.frames(20); p.key('u');
+  assert.equal(view.standing.length, n);
+  p.frames(400);
+  assert.equal(view.sim, null); assert.equal(view.back, null);
+  tower.pull(pull); p.frames(30); p.key('r');
+  assert.equal(view.standing.length, n);
+  p.frames(400);
+  // Down to nothing, and all the way back.
+  for (let k = 0; k < 30 && view.standing.length; k++) { tower.pull(view.standing[view.standing.length - 1]); p.frames(600); }
+  assert.equal(view.standing.length, 0);
+  p.key('u'); p.frames(400); assert.ok(view.standing.length);
+  p.key('r'); p.frames(400); assert.equal(view.standing.length, n); assert.equal(view.past.length, 0);
+});
+
+test('a block can be dragged out, and one let go too soon goes back', () => {
+  const p = page(), { view, tower } = p;
+  tower.show();
+  const pull = idx.get(presets[0].pull), n = view.shown.length, at = p.where(pull);
+  const to = dx => ({ clientX: at.clientX + dx, clientY: at.clientY - 4 });
+  p.send('pointerdown', at); p.send('pointermove', to(9)); p.frames(6); p.send('pointerup', to(9));
+  p.frames(300);
+  assert.equal(view.standing.length, n); assert.equal(view.past.length, 0); assert.equal(view.sim, null);
+  p.send('pointerdown', at);
+  for (let k = 1; k <= 20; k++) { p.send('pointermove', to(k * 9)); p.frames(2); }
+  assert.equal(view.standing.length, n - goes(presets[0]));
+  p.send('pointerup', to(180)); p.frames(600);
+  assert.equal(view.sim, null); assert.equal(view.past.length, 1);
+});
+
+test('on a touch screen the first tap looks and the second pulls', () => {
+  const p = page(358), { view, tower } = p;
+  tower.show();
+  const pull = idx.get(presets[0].pull), n = view.standing.length, tap = { ...p.where(pull), pointerType: 'touch' };
+  assert.ok(view.shown.includes(pull)); assert.ok(view.z > .75, 'names stay readable');
+  p.send('pointerdown', tap); p.send('pointerup', tap);
+  assert.equal(view.target, pull); assert.equal(view.standing.length, n);
+  p.send('pointerdown', tap); p.send('pointerup', tap);
+  assert.ok(view.standing.length < n);
+});
+
+test('arrow keys reach blocks, Enter pulls and I opens the statement', () => {
+  const p = page(), { view, tower, context } = p;
+  tower.show(); p.key('ArrowDown');
+  assert.ok(view.tops.includes(view.target));
+  const seen = new Set();
+  for (let k = 0; k < 40; k++) { p.key(['ArrowDown', 'ArrowRight', 'ArrowDown', 'ArrowLeft'][k % 4]); seen.add(view.target); }
+  for (let k = 0; k < 40; k++) { p.key(['ArrowUp', 'ArrowRight', 'ArrowRight', 'ArrowUp'][k % 4]); seen.add(view.target); }
+  assert.ok(seen.size >= view.shown.length / 2);
+  p.key('i'); assert.equal(context.inspected.at(-1), view.target);
+  const n = view.standing.length; p.key('Enter'); assert.ok(view.standing.length < n);
+});
+
+test('after a pull the table counts only what can still fall', () => {
+  const p = page(1100, { still: true }), { view } = p;
+  p.tower.show(); p.tower.pull(idx.get(presets[0].pull));
+  const html = p.element('towerdock').querySelector('tbody').innerHTML;
+  for (const i of view.shown) {
+    const row = html.split('<tr ').find(r => r.startsWith(`data-row="${i}"`)), last = row.match(/<td class="num">([^<]*)<\/td><\/tr>/)[1];
+    if (!view.standing.includes(i)) { assert.equal(last, 'fallen'); continue; }
+    const left = core.falls(view.uses.below, view.standing, i).length - 1;
+    assert.equal(last, left ? String(left) : 'nothing');
+  }
+  assert.ok(view.standing.some(i => core.falls(view.uses.below, view.shown, i).length > core.falls(view.uses.below, view.standing, i).length));
+});
+
+test('with reduced motion a pull is immediate', () => {
+  const p = page(1100, { still: true });
+  p.tower.show(); p.tower.pull(idx.get(presets[0].pull));
+  assert.equal(p.view.sim, null); assert.equal(p.view.standing.length, p.view.shown.length - goes(presets[0]));
+  p.key('u'); assert.equal(p.view.standing.length, p.view.shown.length);
+});
+
+test('with reduced motion a block dragged clear is pulled at once, and a short drag does nothing', () => {
+  const p = page(1100, { still: true }), { view, tower } = p;
+  tower.show();
+  const at = p.where(idx.get(presets[0].pull)), n = view.shown.length, to = dx => ({ clientX: at.clientX + dx, clientY: at.clientY });
+  const drag = (dx, end) => { p.send('pointerdown', at); p.send('pointermove', to(dx / 2)); p.send('pointermove', to(dx)); p.send(end, to(dx)); };
+  drag(12, 'pointerup'); assert.equal(view.standing.length, n);
+  drag(100, 'pointercancel'); assert.equal(view.standing.length, n);
+  drag(100, 'pointerup');
+  assert.equal(view.sim, null); assert.equal(view.past.length, 1);
+  assert.equal(view.standing.length, n - goes(presets[0]));
+});
+
+test('only the results shown have numbers, however narrow the page', () => {
+  const p = page(320), { view, tower } = p;
+  for (const t of [presets[0], presets[3]]) {
+    tower.open(t.tops[0]); tower.show();
+    assert.ok(view.shown.length < t.shown.length, 'some are left out');
+    assert.deepEqual([...view.no.keys()].sort((a, b) => a - b), [...view.shown].sort((a, b) => a - b), t.title);
+    for (const i of view.shown) for (const m of tower.note(i).match(/\d+/g) || []) assert.ok(+m <= view.shown.length || /more/.test(tower.note(i)));
+  }
+});
+
+test('drawing the controls again keeps the keyboard where it was', () => {
+  const p = page(1100, { still: true }), { tower, context } = p, dock = p.element('towerdock'), seen = [];
+  const control = (act, disabled) => ({ tagName: 'BUTTON', dataset: { tower: act }, disabled, getAttribute: () => null, focus() { seen.push(act); } });
+  let now = [];
+  tower.show();
+  dock.contains = q => now.includes(q); dock.querySelectorAll = () => now;
+  p.element('towercanvas').focus = () => seen.push('tower');
+  const press = (act, after) => { context.document.activeElement = control(act, false); let first = true;
+    dock.contains = () => first && !(first = false); now = [control('pull', true), control('undo', after)]; tower.select(-1); };
+  press('undo', false); assert.deepEqual(seen, ['undo']);
+  press('undo', true); assert.deepEqual(seen, ['undo', 'tower'], 'a button that is off hands over to the tower');
+});
+
+test('a tower keeps its state when the reader leaves and comes back, and any result can be a root', () => {
+  const p = page(), { tower, view, context } = p;
+  tower.show(); tower.pull(idx.get(presets[0].pull)); p.frames(20);
+  const left = view.standing.length;
+  tower.hide(); context.state.layout = 'grid'; assert.equal(view.sim, null);
+  context.state.layout = 'tower'; tower.show(); assert.equal(view.standing.length, left);
+  tower.open('PhyslibColdAtoms.hasSum_log');
+  assert.equal(view.shown.length, 1); assert.equal(view.past.length, 0);
+  assert.match(p.element('heading').innerHTML, /one result, which uses nothing else/);
+  tower.open('No.such.result');
+  assert.equal(view.missing, 'No.such.result'); assert.equal(view.shown.length, 0);
+  assert.match(p.element('heading').innerHTML, /No result named/);
+  tower.open(presets[1].tops[0]);
+  assert.match(p.element('heading').innerHTML, new RegExp('a sample: ' + view.shown.length + ' of the'));
+});
+
+test('the page loads the view, and the physics only when it is opened', () => {
+  const html = read('index.html');
+  assert.ok(html.indexOf('tower-core.js') < html.indexOf('"tower.js"') && html.indexOf('"tower.js"') < html.indexOf('"app.js"'));
+  assert.doesNotMatch(html, /planck/);
+  assert.match(read('vendor/planck.min.js').slice(0, 2500), /MIT license/);
+  assert.match(read('proofs.js'), /\['tower','Tower'\]/);
+  // The dots of the other views must not be drawn over the tower while the tabs change.
+  assert.match(read('motion.js'), /chart=!el\('board'\)\.hidden&&state\.layout!=='tower'/);
+});
+
+test('a pull brings the foot of a tall tower into view, and a drag does not scroll', () => {
+  const p = page(), { tower, context } = p, moves = [];
+  tower.show();
+  const stage = context.el('stage');
+  stage.getBoundingClientRect = () => ({ left: 0, top: 400, bottom: 1300, right: 1100 });
+  context.window.innerHeight = 900; context.window.scrollBy = o => moves.push(o.top);
+  tower.pull(idx.get(presets[0].pull));
+  assert.deepEqual(moves, [392]);
+  p.key('r'); p.frames(400);
+  stage.getBoundingClientRect = () => ({ left: 0, top: 20, bottom: 700, right: 1100 });
+  tower.pull(idx.get(presets[0].pull));
+  assert.equal(moves.length, 1);
+});

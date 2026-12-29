@@ -31,10 +31,11 @@ const motion = {
    if(this.end&&(window.scrollY!==this.scrollY||window.scrollX!==this.scrollX))this.stop()
   },{passive:true})
  },
+ // The tower has no dots to pair, so changing to it or from it is instant.
  // A point on a proof diagram is paired only with the very same Lean
  // declaration, never with an alias, its other proof or a similar name.
  scene(){
-  const points=new Map(),figures=new Map(),chart=!el('board').hidden;
+  const points=new Map(),figures=new Map(),chart=!el('board').hidden&&state.layout!=='tower';
   const proof=!chart&&(here()==='compare'||here()==='map'&&state.layout==='paths');
   const width=document.documentElement.clientWidth||window.innerWidth,height=window.innerHeight;
   const bounds={left:0,top:0,right:width,bottom:height};

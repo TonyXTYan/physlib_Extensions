@@ -20,7 +20,7 @@ jobs:
         with:
           node-version: '22'
       - name: Check the snapshot, project paths and bookmarks
-        run: node --test tests/theorem-map.test.cjs
+        run: node --test tests/theorem-map.test.cjs tests/tower.test.cjs
       - name: Upload the static site
         if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
         uses: actions/upload-pages-artifact@v4
