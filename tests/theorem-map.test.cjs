@@ -105,6 +105,7 @@ test('all local records, trace edges and upstream counts refer to the same decla
   const ids = new Map(rows.map(([name], i) => [name, i]));
   assert.equal(ids.size, rows.length);
   const positions = data('positions');
+  assert.equal(new Set(positions.map(p => p.slice(0, 3).join(','))).size, nodes.length);
   const uses = new Map();
   let records;
   for (const [i, [name, lib, kind, m, , , line]] of nodes.entries()) {

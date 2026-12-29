@@ -115,6 +115,7 @@ def add_entries(index, records, areas, positions, entries, wanted, exported):
     modules, nodes = index['modules'], index['nodes']
     ids = {n[0]: i for i, n in enumerate(nodes)}
     counts = [sum(p[0] == lib for p in positions) for lib in range(6)]
+    occupied = {tuple(p[:3]) for p in positions}
     pages = {}
     for name in wanted:
         lib, root, entry = entries[name]
@@ -136,7 +137,11 @@ def add_entries(index, records, areas, positions, entries, wanted, exported):
             rank = counts[lib]
             radius = 990 * math.sqrt((rank * math.sqrt(2)) % 1)
             angle = rank * math.pi * (3 - math.sqrt(5))
-            positions.append([lib, round(radius * math.cos(angle)), round(radius * math.sin(angle)), rank])
+            point = (lib, round(radius * math.cos(angle)), round(radius * math.sin(angle)))
+            while point in occupied:
+                point = (lib, point[1] + 1, point[2])
+            occupied.add(point)
+            positions.append([*point, rank])
             counts[lib] += 1
         i = ids[name]
         nodes[i][2:5] = [kind, modules.index(mod), entry['summary']]
