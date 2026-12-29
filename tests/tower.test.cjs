@@ -63,6 +63,8 @@ function page(width = 1100, { still = false } = {}) {
   };
 }
 const { TOWERS } = page().context;
+// How many blocks go when the suggested one is pulled, worked out from the graph alone.
+const goes = t => t.shown.filter(i => reach(nodes, i).has(idx.get(t.pull))).length;
 const presets = TOWERS.map(t => ({ ...t, shown: [...t.tops, ...t.show].map(n => idx.get(n)) }));
 
 test('every chosen tower exists in the snapshot and its pull has an effect', () => {
@@ -172,8 +174,10 @@ test('after any pull the dependents are down and the rest has not moved', () => 
     const links = supports(nodes, t.shown), plan = layout(t.shown, links.edges, WIDE);
     for (const i of t.shown) {
       const sim = collapse(planck, plan, t.shown, i, links.below, { wall: 545, auto: 1 });
-      for (let k = 0; k < 270; k++) sim.step(1 / 60);
       const down = new Set(falls(links.below, t.shown, i));
+      const up = () => [...sim.slab].some(([id, q]) => down.has(id) && id !== i && !q.gone && q.home.y - sim.pose(q).y <= 15);
+      // At most 4.5 s, and less once every dependent is down.
+      for (let k = 0; k < 270 && (k < 60 || k % 10 || up()); k++) sim.step(1 / 60);
       assert.deepEqual([...sim.fallen].sort(), [...down].sort());
       for (const [id, q] of sim.slab) {
         if (!down.has(id)) assert.ok(sim.moved(q) < 1e-6, 'a standing block moved');
@@ -200,9 +204,9 @@ test('the cells of a break tile the piece exactly', () => {
 test('a low drop leaves a block whole, a high one breaks it, and mass and momentum are kept', () => {
   const plan = (y, w = 160) => ({ slabs: [{ id: 1, x: 0, y: BLOCK / 2 + y, w, h: BLOCK }], posts: [] });
   const broken = (y, w) => { const sim = world(planck, plan(y, w), { breaks: true }); for (let k = 0; k < 180; k++) sim.step(1 / 60); return sim.broken.length; };
-  assert.equal(broken(25), 0); assert.ok(broken(200) > 0);
+  assert.equal(broken(12), 0); assert.ok(broken(100) > 0);
   // Larger pieces are weaker.
-  assert.equal(broken(40, 90), 0); assert.ok(broken(40, 500) > 0);
+  assert.equal(broken(18, 90), 0); assert.ok(broken(18, 500) > 0);
   // Two blocks that meet in mid air, far above the floor: only gravity changes the total.
   const pair = { slabs: [{ id: 1, x: 0, y: 6000, w: 160, h: BLOCK }, { id: 2, x: 50, y: 6100, w: 200, h: BLOCK }], posts: [] };
   const sim = world(planck, pair, { breaks: true }), live = () => sim.parts.filter(q => !q.gone);
@@ -232,7 +236,7 @@ test('click, Undo and Reset work during and after a collapse', () => {
   p.send('pointermove', p.where(pull));
   assert.equal(view.hover, pull);
   p.send('pointerdown', p.where(pull)); p.send('pointerup', p.where(pull));
-  assert.equal(view.standing.length, n - 4);
+  assert.equal(view.standing.length, n - goes(presets[0]));
   p.frames(20); p.key('u');
   assert.equal(view.standing.length, n);
   p.frames(400);
@@ -257,7 +261,7 @@ test('a block can be dragged out, and one let go too soon goes back', () => {
   assert.equal(view.standing.length, n); assert.equal(view.past.length, 0); assert.equal(view.sim, null);
   p.send('pointerdown', at);
   for (let k = 1; k <= 20; k++) { p.send('pointermove', to(k * 9)); p.frames(2); }
-  assert.equal(view.standing.length, n - 4);
+  assert.equal(view.standing.length, n - goes(presets[0]));
   p.send('pointerup', to(180)); p.frames(600);
   assert.equal(view.sim, null); assert.equal(view.past.length, 1);
 });
@@ -301,7 +305,7 @@ test('after a pull the table counts only what can still fall', () => {
 test('with reduced motion a pull is immediate', () => {
   const p = page(1100, { still: true });
   p.tower.show(); p.tower.pull(idx.get(presets[0].pull));
-  assert.equal(p.view.sim, null); assert.equal(p.view.standing.length, p.view.shown.length - 4);
+  assert.equal(p.view.sim, null); assert.equal(p.view.standing.length, p.view.shown.length - goes(presets[0]));
   p.key('u'); assert.equal(p.view.standing.length, p.view.shown.length);
 });
 

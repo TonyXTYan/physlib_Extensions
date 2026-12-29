@@ -214,7 +214,7 @@ const UNIT=60,STONE=BLOCK/.3,G=9.81*STONE/UNIT,TICK=1/240;
 // A piece of size d breaks once it has absorbed TOUGH * SIZE / d per unit of mass:
 // larger pieces hold larger flaws, so they are weaker (Griffith). TOUGH is chosen,
 // not derived: a block of ordinary size survives a flat drop of about `DROP` px.
-const DROP=48,SIZE=78,TOUGH=G*DROP/UNIT,SMALLEST=17,MOST=170;
+const DROP=22,SIZE=78,TOUGH=G*DROP/UNIT,SMALLEST=14,MOST=260;
 const area=p=>p.reduce((a,q,k)=>{const r=p[(k+1)%p.length];return a+q.x*r.y-r.x*q.y},0)/2;
 function centre(p){
  let a=0,x=0,y=0;p.forEach((q,k)=>{const r=p[(k+1)%p.length],c=q.x*r.y-r.x*q.y;a+=c;x+=(q.x+r.x)*c;y+=(q.y+r.y)*c});
@@ -298,7 +298,8 @@ function world(P,plan,opt={}){
  });
  const split=(q,hit)=>{
   const b=q.b,d=Math.sqrt(b.getMass())*UNIT;
-  if(d<SMALLEST||parts.length>MOST)return;
+  // Late in a big collapse the smaller pieces stop breaking first, so that every block still can.
+  if(d<SMALLEST||w.getBodyCount()>(q.shard?MOST*.6:MOST))return;
   const l=b.getLocalPoint(new P.Vec2(hit.at.x,hit.at.y)),at={x:l.x*UNIT+q.mid.x,y:l.y*UNIT+q.mid.y};
   const xs=q.poly.map(p=>p.x),ys=q.poly.map(p=>p.y),W=Math.max(...xs)-Math.min(...xs),H=Math.max(...ys)-Math.min(...ys);
   const n=Math.max(2,Math.min(9,Math.round(1.2+1.5*Math.sqrt(q.worn)+.28*Math.max(W/H,H/W))));
