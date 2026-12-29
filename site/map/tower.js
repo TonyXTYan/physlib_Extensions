@@ -123,7 +123,7 @@ function note(i){
 const willFall=i=>C.falls(v.uses.below,v.standing,i);
 // The physics runs in a worker where the browser allows one, and otherwise in the page.
 // `ask` sends it a message once it is ready; `hear` takes what it answers.
-const hear=m=>{if(v.sim?.id===m.id){v.sim.busy=false;v.sim.take(m)}};
+const hear=m=>{const s=v.sim;if(s?.id!==m.id)return;s.busy=false;s.take(m);if(s.letgo)drop(s.letgo)};
 function load(){
  return loading||(loading=(typeof Worker==='function'?apart().catch(inPage):inPage()).catch(e=>{loading=null;throw e}))
 }
@@ -191,7 +191,7 @@ function say(i,fell){
 function settle(){
  cancelAnimationFrame(v.raf);v.raf=0;
  if(v.sim&&v.down?.tug)v.down=null;
- if(v.sim)ask?.({act:'end',id:v.sim.id});
+ if(v.sim){ask?.({act:'end',id:v.sim.id});if(v.peak)v.heap=v.peak}
  // Pictures of the pieces take room, and can be drawn again if the reader goes back.
  for(const f of [v.sim,v.back?.film])if(f){f.atlas=null;for(const q of f.parts)q.art=null}
  v.sim=null;v.back=null;v.fade=0
@@ -220,20 +220,23 @@ function reset(){
 const MANY=4000,LONG=9;let beat=16.7;
 const total=()=>Math.round(Math.max(narrow()?100:200,Math.min(narrow()?1500:MANY,v.drawn)));
 const limit=()=>Math.round(Math.max(narrow()?100:200,Math.min(total(),((own?.75:.4)*16.7/pace()/Math.max(v.heap,v.peak))**(1/v.power))));
+// Every picture that is drawn: `gap` is the time since the one before.
 function budget(gap){
  const s=v.sim;
  // The time between pictures on this screen, from the shortest gaps seen.
  beat=Math.max(6.9,Math.min(17.5,beat+(gap-beat)*(gap<beat?.2:.002)));
- v.late+=(Math.min(gap,100)-v.late)*.1;v.load+=(s.cost/beat-v.load)*.1;
- if(s.moving>limit()*.6&&s.span>0){v.heavy+=(s.cost/60/s.span/s.moving**v.power-v.heavy)*.1;v.peak=Math.max(v.peak,v.heavy)}
- v.prompt=v.late<1.25*beat?v.prompt+1:0;
+ v.late+=(Math.min(gap,100)-v.late)*.1;v.prompt=v.late<1.25*beat?v.prompt+1:0;
  // With few pieces about, something else is holding the page up, and fewer would not help.
  if(v.late>1.55*beat&&v.load<.8&&s.bodies>limit()*.5)v.drawn=Math.min(v.drawn,s.bodies*.9);
  else if(v.prompt>30&&s.bodies>v.drawn*.8)v.drawn=Math.min(MANY,Math.max(v.drawn,200)*1.01)
 }
+// Every answer from the physics, which can come less often than pictures do.
+function gauge(s){
+ v.load+=(s.cost/beat-v.load)*.1;
+ if(s.moving>limit()*.6&&s.span>0){v.heavy+=(s.cost/60/s.span/s.moving**v.power-v.heavy)*.1;v.peak=Math.max(v.peak,v.heavy)}
+}
 // Say how far it broke, once it has come to rest.
 function tally(s){
- if(v.peak)v.heap=v.peak;
  let n=0;for(let k=0;3*k<s.now.at.length;k++)if(s.parts[k].shard&&s.now.at[3*k]===s.now.at[3*k])n++;
  if(n&&v.last&&!/pieces\.$/.test(v.last)){v.last+=' It broke into '+fmt(n)+' pieces.';line()}
 }
@@ -242,13 +245,13 @@ function tally(s){
 function landed(d=v.down){if(d?.tug&&v.sim?.out&&!d.done){d.done=true;commit(v.sim.pulled);refresh()}}
 function run(){
  if(v.raf)return;
- let then=performance.now(),seen=then,owed=0;v.late=beat;v.load=v.heavy=v.peak=v.prompt=0;
+ let then=performance.now(),owed=0;v.late=beat;v.load=v.heavy=v.peak=v.prompt=0;
  const tick=now=>{
-  const dt=Math.min(.034,(now-then)/1000)*pace();then=now;v.raf=0;
+  const gap=now-then,dt=Math.min(.034,gap/1000)*pace();then=now;v.raf=0;
   if(v.sim){
    const s=v.sim;owed=Math.min(.034,owed+dt);
    if(!s.busy){s.busy=true;s.span=owed;const step={act:'step',id:s.id,dt:owed,most:limit(),total:total(),tug:s.tug};owed=0;ask(step)}
-   if(s.fresh){s.fresh=false;budget(now-seen);seen=now}
+   if(gap>0)budget(gap);if(s.fresh){s.fresh=false;gauge(s)}
    landed();
    if(s.out&&!v.down?.tug&&(s.time>LONG||s.time>4.6&&!s.owed||s.time>1.6&&s.rest)){if(!v.fade)tally(s);v.fade+=dt/.7;if(v.fade>=1){settle();refresh()}}
   }else if(v.back){
@@ -315,6 +318,8 @@ const sheet=(w,h)=>{const s=document.createElement('canvas');s.width=Math.max(1,
 // There can be hundreds, so each is drawn once, on a sheet with many others, and then only moved and turned.
 function piece(c,q,film,x,y,rot,look,d){
  const key=v.z+look.line+!!look.target;
+ // Pieces drawn at another zoom are of no more use, nor are the sheets that hold them.
+ if(film.zoom!==v.z){film.zoom=v.z;film.atlas=null}
  if(q.art?.key!==key)q.art=portrait(q,look,key,film);
  const a=q.art,k=d/a.fine,cos=Math.cos(rot)*k,sin=Math.sin(rot)*k,px=X(x)*d,py=Y(y)*d;
  c.setTransform(cos,-sin,sin,cos,px,py);c.drawImage(a.image,a.sx,a.sy,a.w,a.h,a.x,a.y,a.w,a.h)
@@ -568,13 +573,17 @@ function move(e){
  const i=v.sim||v.back?-1:hit(p);canvas.style.cursor=i>=0?'grab':'default';
  if(i!==v.hover){v.hover=i;if(i>=0)v.target=i;rows();line();paint()}
 }
+// Let go too soon and the block goes back where it was.
+function drop(d){
+ landed(d);
+ if(v.sim&&!v.sim.out){const film=v.sim;settle();v.back={film,at:film.reel.length-1};run()}
+}
 function lift(){
  const d=v.down;v.down=null;canvas.style.cursor='default';if(!d)return;
  if(d.tug){
   v.sim?.release();
-  landed(d);
-  // Let go too soon and the block goes back where it was.
-  if(v.sim&&!v.sim.out){const film=v.sim;settle();v.back={film,at:film.reel.length-1};run()}
+  // A step that is still on its way may bring the block out, so its answer decides.
+  if(v.sim?.busy&&!v.sim.out)v.sim.letgo=d;else drop(d);
   return
  }
  if(d.moved){

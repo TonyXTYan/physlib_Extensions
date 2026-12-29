@@ -28,15 +28,16 @@ break keeps mass and momentum. Pieces can break again, and sooner where a blow c
 
 The rigid bodies come from [Rapier](https://rapier.rs) 0.36.1, a physics engine in Rust. `tower-physics/` wraps it in a
 few plain functions and compiles it to `site/map/vendor/tower-physics.wasm`; run `tower-physics/build.sh` after a change
-there, and commit both. `tower-physics.js` calls it. A browser that cannot run it, or has not fetched it yet, uses Box2D
+there, and commit both. The **Tower physics** workflow then builds it again and compares. `tower-physics.js` calls it. A browser that cannot run it, or has not fetched it yet, uses Box2D
 through [planck.js](https://github.com/piqnt/planck.js) 1.4.2 (MIT licence, in `vendor/planck.min.js`) and
 `tower-planck.js`, which has the same functions. What breaks, and what a lost support brings down, is decided in
 `tower-core.js` for both, and the tests hold both to the same checks. Neither is loaded before the Tower is opened.
+Where the physics has to run in the page itself, it is always Box2D.
 
 The physics runs in `tower-worker.js`, a thread of its own, and in the page where a browser has no workers. The page
 only draws the latest positions it was sent. Each piece is drawn once and then only moved, and what stands still is
 drawn once per collapse. How finely the stone splits follows the
-computer: `limit` in `tower.js` sets how many pieces may move at once, by what it can manage without its pictures
+computer, down to pieces about 3 px across: `limit` in `tower.js` sets how many pieces may move at once, by what it can manage without its pictures
 coming late. The worker times a small heap of blocks when it starts, and every collapse corrects that. Rubble at rest is
 set in place and costs nothing until something strikes it or what it lies on gives way. While there is time to spare,
 cracked pieces go on coming apart, as cracked stone does under load, up to 4,000 pieces.

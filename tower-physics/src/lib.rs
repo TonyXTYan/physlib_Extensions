@@ -20,8 +20,8 @@ struct Piece {
     reach: f32,
     /// The slab that the piece belongs to, or -1.
     key: i32,
-    /// Slabs that the piece stands behind, one bit each. It never meets them.
-    behind: u128,
+    /// Slabs that the piece stands behind, a few at most. It never meets them.
+    behind: Vec<i32>,
 }
 
 struct Pieces(Vec<Option<Piece>>);
@@ -30,7 +30,7 @@ impl PhysicsHooks for Pieces {
     fn filter_contact_pair(&self, pair: &PairFilterContext) -> Option<SolverFlags> {
         let piece = |c: ColliderHandle| self.0.get(pair.colliders[c].user_data as usize)?.as_ref();
         if let (Some(a), Some(b)) = (piece(pair.collider1), piece(pair.collider2)) {
-            let hides = |p: &Piece, q: &Piece| q.key >= 0 && p.behind >> q.key & 1 == 1;
+            let hides = |p: &Piece, q: &Piece| q.key >= 0 && p.behind.contains(&q.key);
             if hides(a, b) || hides(b, a) {
                 return None;
             }
@@ -88,7 +88,8 @@ impl Tower {
     }
 }
 
-/// Make an empty world with gravity `g`. `iterations` is how often each step is divided.
+/// Make an empty world with gravity `g`. Rapier divides each step into `iterations` smaller ones,
+/// and solves the contacts once in each.
 #[unsafe(no_mangle)]
 pub extern "C" fn start(g: f32, iterations: u32) {
     let mut world = PhysicsWorld::new();
@@ -97,7 +98,8 @@ pub extern "C" fn start(g: f32, iterations: u32) {
     p.num_solver_iterations = iterations as usize;
     // Tolerances for pieces of a few pixels, where a metre would be 3.3 units.
     p.length_unit = 0.3;
-    // A fast piece stops where it meets the ground or a wall, however thin the piece is.
+    // Rapier then stops any fast piece where it meets something fixed, with no flag on the piece.
+    // At 0 that is off, and thin splinters went through the ground, thick as it is.
     p.max_ccd_substeps = 1;
     let t = Tower {
         world,
@@ -157,7 +159,7 @@ pub extern "C" fn add(
         .user_data(i as u128);
     let body = t.world.bodies.insert(body);
     let collider = t.world.colliders.insert_with_parent(shape, body, &mut t.world.bodies);
-    t.pieces.0.push(Some(Piece { body, collider, reach, key, behind: 0 }));
+    t.pieces.0.push(Some(Piece { body, collider, reach, key, behind: Vec::new() }));
     t.state.resize((i + 1) * STATE, 0.0);
     t.before.push([0.0; 5]);
     t.note(i);
@@ -211,10 +213,10 @@ pub extern "C" fn meets(i: usize, meets: u32) {
 
 /// Stand a piece behind slab `key`, which it no longer meets.
 #[unsafe(no_mangle)]
-pub extern "C" fn hide(i: usize, key: u32) {
+pub extern "C" fn hide(i: usize, key: i32) {
     let t = tower();
     let p = t.pieces.0[i].as_mut().unwrap();
-    p.behind |= 1 << key;
+    p.behind.push(key);
     // Setting the hooks also has the pair looked at again.
     t.world.colliders[p.collider].set_active_hooks(ActiveHooks::FILTER_CONTACT_PAIRS);
     t.world.bodies[p.body].wake_up(true);

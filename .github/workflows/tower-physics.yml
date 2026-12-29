@@ -1,0 +1,25 @@
+name: Tower physics
+
+# Only when the Rust source or the file built from it changes.
+on:
+  pull_request:
+    paths: ['tower-physics/**', 'site/map/vendor/tower-physics.wasm', '.github/workflows/tower-physics.yml']
+  push:
+    branches: [main]
+    paths: ['tower-physics/**', 'site/map/vendor/tower-physics.wasm', '.github/workflows/tower-physics.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  same-file:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Build the physics from its source
+        run: tower-physics/build.sh
+      - name: Compare it with the file in the repository
+        run: git diff --exit-code --stat -- site/map/vendor/tower-physics.wasm

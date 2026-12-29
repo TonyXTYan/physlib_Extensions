@@ -304,6 +304,8 @@ function world(E,plan,opt={}){
  // Rubble that has come to rest is set in place, where it costs nothing, until something
  // strikes it or what it lies on gives way.
  const settle=(q,near)=>{
+  // Whatever holds it up must have been set first, or it could slip away and leave this in the air.
+  const y=at(q).y;if(near.some(k=>{const n=by[k];return n?.loose&&!n.set&&at(n).y<y}))return;
   for(const k of near){const n=by[k];if(n){(q.near||=new Set()).add(n);(n.near||=new Set()).add(q)}}
   q.set=true;e.fix(q.i,true);moving--
  };
@@ -460,7 +462,7 @@ function collapse(E,plan,standing,pulled,below,opt={}){
  };
  const kick=({l,side})=>{
   if(l.gone)return;
-  if(l.set)sim.wake(l);
+  if(l.set||l.near)sim.wake(l);
   e.slip(l.i,.02);e.push(l.i,side*4,.4,-side*3)
  };
  return sim

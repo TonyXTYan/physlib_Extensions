@@ -1,13 +1,14 @@
 'use strict';
-// Rigid bodies for the Tower from Rapier, a physics engine in Rust. `physics/` holds the source
-// of tower-physics.wasm. The functions are those of tower-planck.js, which says what they do.
+// Rigid bodies for the Tower from Rapier, a physics engine in Rust. `tower-physics/`, at the top of
+// the repository, holds the source of tower-physics.wasm. The functions are those of
+// tower-planck.js, which says what they do.
 const towerPhysics=async bytes=>{
  const {instance}=await WebAssembly.instantiate(bytes,{}),r=instance.exports;
  // Memory that grows moves, so its views are made anew when it has.
  let whole=null;const floats=()=>whole?.buffer===r.memory.buffer?whole:whole=new Float32Array(r.memory.buffer);
- return {name:'rapier',exponent:1.1,crowd:globalThis.CR||300,tick:1/240,world(g){
+ return {name:'rapier',exponent:1.1,crowd:300,tick:1/240,world(g){
   r.start(g,4);
-  let count=0,gone=[];
+  let count=0;
   const e={state:null,
    add({poly,x,y,angle=0,fixed=false,friction,bounce=0,kind,meets,key=-1}){
     floats().set(poly.flatMap(p=>[p.x,p.y]),r.scratch()>>2);
