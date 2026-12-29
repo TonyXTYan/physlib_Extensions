@@ -26,7 +26,7 @@ implies the use, and dashed where the use passes through results that are not sh
 come from Box2D, through [planck.js](https://github.com/piqnt/planck.js) 1.4.2 (MIT licence, kept in
 `vendor/planck.min.js`), which loads only when the Tower is opened. Falling pieces break when a blow
 brings them more energy per unit of mass than `TOUGH * SIZE / d`, so larger pieces are weaker, and the
-break keeps mass and momentum. `TOUGH` is a chosen number, not a measured one. The towers offered first are the
+break keeps mass and momentum. Pieces can break again, down to about 9 px, and sooner where a blow cracked them. `TOUGH` is a chosen number, not a measured one. The towers offered first are the
 list `TOWERS` at the top of `tower.js`, picked to be
 tall and to have several separate routes from the top to the ground; check their Lean names when the snapshot changes.
 

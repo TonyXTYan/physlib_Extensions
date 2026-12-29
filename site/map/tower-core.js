@@ -214,7 +214,8 @@ const UNIT=60,STONE=BLOCK/.3,G=9.81*STONE/UNIT,TICK=1/240;
 // A piece of size d breaks once it has absorbed TOUGH * SIZE / d per unit of mass:
 // larger pieces hold larger flaws, so they are weaker (Griffith). TOUGH is chosen,
 // not derived: a block of ordinary size survives a flat drop of about `DROP` px.
-const DROP=22,SIZE=78,TOUGH=G*DROP/UNIT,SMALLEST=14,MOST=260;
+// A piece from close to a blow keeps some of its cracks (`CRACKED`), so it breaks again sooner.
+const DROP=22,SIZE=78,TOUGH=G*DROP/UNIT,SMALLEST=9,CRACKED=.6;
 const area=p=>p.reduce((a,q,k)=>{const r=p[(k+1)%p.length];return a+q.x*r.y-r.x*q.y},0)/2;
 function centre(p){
  let a=0,x=0,y=0;p.forEach((q,k)=>{const r=p[(k+1)%p.length],c=q.x*r.y-r.x*q.y;a+=c;x+=(q.x+r.x)*c;y+=(q.y+r.y)*c});
@@ -246,7 +247,7 @@ function shatter(p,at,n,rnd){
  }
  for(;;){
   const cells=seeds.map(a=>seeds.reduce((c,b)=>b===a||c.length<3?c:nearer(c,a,b),p));
-  const bad=cells.findIndex(c=>c.length<3||c.length>8||area(c)<45);
+  const bad=cells.findIndex(c=>c.length<3||c.length>8||area(c)<22);
   if(bad<0||seeds.length<2)return seeds.length<2?[p]:cells;
   seeds=seeds.filter((_,k)=>k!==bad)
  }
@@ -296,13 +297,14 @@ function world(P,plan,opt={}){
    const old=blows.get(q);if(!old||old.share<share)blows.set(q,{share,J,at:{...at},n:{x:m.normal.x*sign,y:m.normal.y*sign},o,close})
   }
  });
+ const most=opt.most||320;
  const split=(q,hit)=>{
   const b=q.b,d=Math.sqrt(b.getMass())*UNIT;
   // Late in a big collapse the smaller pieces stop breaking first, so that every block still can.
-  if(d<SMALLEST||w.getBodyCount()>(q.shard?MOST*.6:MOST))return;
+  if(d<SMALLEST||w.getBodyCount()>(q.shard?most*.8:most))return;
   const l=b.getLocalPoint(new P.Vec2(hit.at.x,hit.at.y)),at={x:l.x*UNIT+q.mid.x,y:l.y*UNIT+q.mid.y};
   const xs=q.poly.map(p=>p.x),ys=q.poly.map(p=>p.y),W=Math.max(...xs)-Math.min(...xs),H=Math.max(...ys)-Math.min(...ys);
-  const n=Math.max(2,Math.min(9,Math.round(1.2+1.5*Math.sqrt(q.worn)+.28*Math.max(W/H,H/W))));
+  const n=Math.max(2,Math.min(7,Math.round(.8+Math.sqrt(q.worn)+.2*Math.max(W/H,H/W))));
   const cells=shatter(q.poly,at,n,rnd);if(cells.length<2)return;
   // The contact pushed only until the piece gave way, so the rest of the push is taken
   // back from both sides. What is left of the motion goes to the pieces unchanged.
@@ -319,11 +321,11 @@ function world(P,plan,opt={}){
    const body=w.createBody({type:'dynamic',position:where,angle:turn,angularDamping:.02});
    body.createFixture({shape:new P.Polygon(cell.map(p=>new P.Vec2((p.x-mid.x)/UNIT,(p.y-mid.y)/UNIT))),density:1,friction:.55,restitution:.08});
    body.setLinearVelocity(v);body.setAngularVelocity(spin);
-   const part={kind:q.kind,s:q.s,b:body,loose:true,home:q.home,poly:cell,mid,worn:0,shard:true,behind:q.behind,front:q.front,own:q.own};
+   const part={kind:q.kind,s:q.s,b:body,loose:true,home:q.home,poly:cell,mid,worn:CRACKED*Math.exp(-Math.hypot(mid.x-at.x,mid.y-at.y)/d),shard:true,age:(q.age||0)+1,behind:q.behind,front:q.front,own:q.own};
    body.setUserData(part);parts.push(part);q.bits.push(part)
   }
   // Chips fly from the blow on plain parabolas, too light to push anything.
-  for(let k=Math.min(9,3+Math.round(q.worn*2));k--;){
+  for(let k=q.shard?Math.min(4,1+Math.round(q.worn)):Math.min(9,3+Math.round(q.worn*2));k--;){
    const t=(rnd()-.5)*2.6,f=hit.close*(.15+.5*rnd()),nx=hit.n.x*Math.cos(t)-hit.n.y*Math.sin(t),ny=hit.n.x*Math.sin(t)+hit.n.y*Math.cos(t);
    api.chips.push({x:hit.at.x*UNIT,y:hit.at.y*UNIT,vx:nx*f*UNIT,vy:ny*f*UNIT,r:.7+1.1*rnd(),t:api.time})
   }
@@ -353,7 +355,7 @@ function world(P,plan,opt={}){
 function collapse(P,plan,standing,pulled,below,opt={}){
  const fallen=new Set(falls(below,standing,pulled)),up=new Set(standing),patience=opt.patience??.4;
  const gone=new Set(plan.slabs.map(s=>s.id).filter(v=>!up.has(v)));
- const sim=world(P,plan,{gone,wall:opt.wall,breaks:opt.breaks!==false,seed:pulled+1,loose:(s,kind)=>fallen.has(kind==='slab'?s.id:s.user)});
+ const sim=world(P,plan,{gone,wall:opt.wall,most:opt.most,breaks:opt.breaks!==false,seed:pulled+1,loose:(s,kind)=>fallen.has(kind==='slab'?s.id:s.user)});
  const block=sim.slab.get(pulled);block.own=block.whole=true;
  const lost=new Map(),legs=new Map();
  for(const q of sim.parts)if(q.kind==='post'&&q.loose){if(!legs.has(q.s.user))legs.set(q.s.user,[]);legs.get(q.s.user).push(q)}

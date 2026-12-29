@@ -134,7 +134,7 @@ function pull(i,grip=null){
  v.target=i;
  if(calm()||typeof planck==='undefined'){commit(i);v.past[v.past.length-1].film=null;refresh();return true}
  const s=v.plan.slabs.find(q=>q.id===i),side=s.x<0?-1:1,edge=v.w/2/v.z-4;
- v.sim=C.collapse(planck,v.plan,v.standing,i,v.uses.below,{wall:Math.max(edge,v.plan.width/2+20),grip,auto:grip?0:side});
+ v.sim=C.collapse(planck,v.plan,v.standing,i,v.uses.below,{wall:Math.max(edge,v.plan.width/2+20),grip,auto:grip?0:side,most:narrow()?220:320});
  v.sim.reel=[];v.fade=0;v.film=v.sim;
  if(!grip)commit(i);
  refresh();if(!grip)follow();run();return true
@@ -217,16 +217,21 @@ function slab(c,s,p,look,alpha=1){
  bevel(c,w,h,look.fill,look.line,z);
  if(top){c.strokeStyle=look.line;c.lineWidth=1*z;c.strokeRect(-w/2+3*z,-h/2+3*z,w-6*z,h-6*z)}
  if(look.target){c.strokeStyle='#000';c.lineWidth=2.4;c.strokeRect(-w/2,-h/2,w,h)}
- const t=v.no.get(s.id)+'  '+title(s.id),size=(small?13:14.5)*z;
- c.textAlign='center';c.textBaseline='alphabetic';c.fillStyle='#000';c.font='bold '+size+'px '+FONT;
- const tw=c.measureText(t).width,r=3.6*z;
- c.fillText(t,r*1.6,-2*z);
- c.fillStyle=colors[n.lib];const dx=-tw/2-r*.9,dy=-6.5*z;c.beginPath();
- if(n.type===1){c.moveTo(dx,dy-r*1.2);c.lineTo(dx+r*1.2,dy);c.lineTo(dx,dy+r*1.2);c.lineTo(dx-r*1.2,dy)}
- else if(n.type===2)c.rect(dx-r*.9,dy-r*.9,r*1.8,r*1.8);
- else c.arc(dx,dy,r,0,7);
- c.fill();
- c.fillStyle='#485365';c.font=(small?11:12)*z+'px '+FONT;c.fillText(note(s.id),0,11.2*z);
+ // A broken piece needs only the lettering that crosses it (look.part, in the block's own frame).
+ const has=(lo,hi)=>!look.part||look.part.y0<hi&&look.part.y1>lo;
+ if(!has(-15,18)){c.restore();return}
+ if(has(-3,18)){
+  const t=v.no.get(s.id)+'  '+title(s.id),size=(small?13:14.5)*z;
+  c.textAlign='center';c.textBaseline='alphabetic';c.fillStyle='#000';c.font='bold '+size+'px '+FONT;
+  const tw=c.measureText(t).width,r=3.6*z;
+  c.fillText(t,r*1.6,-2*z);
+  c.fillStyle=colors[n.lib];const dx=-tw/2-r*.9,dy=-6.5*z;c.beginPath();
+  if(n.type===1){c.moveTo(dx,dy-r*1.2);c.lineTo(dx+r*1.2,dy);c.lineTo(dx,dy+r*1.2);c.lineTo(dx-r*1.2,dy)}
+  else if(n.type===2)c.rect(dx-r*.9,dy-r*.9,r*1.8,r*1.8);
+  else c.arc(dx,dy,r,0,7);
+  c.fill();
+ }
+ if(has(-15,-2)){c.textAlign='center';c.textBaseline='alphabetic';c.fillStyle='#485365';c.font=(small?11:12)*z+'px '+FONT;c.fillText(note(s.id),0,11.2*z)}
  c.restore()
 }
 function post(c,s,p,look,alpha=1){
@@ -240,6 +245,7 @@ function post(c,s,p,look,alpha=1){
  for(const y of [-h/2,h/2-cap]){c.fillStyle=look.mark?look.fill:'#eef1f6';c.fillRect(-w/2,y,w,cap);c.strokeRect(-w/2,y,w,cap)}
  c.restore()
 }
+const span=p=>({y0:Math.min(...p.map(q=>q.y)),y1:Math.max(...p.map(q=>q.y))});
 // A broken piece still shows its own part of the block's face, lettering included.
 function piece(c,q,p,look,alpha){
  const z=v.z,cos=Math.cos(p.rot),sin=Math.sin(p.rot);
@@ -247,7 +253,7 @@ function piece(c,q,p,look,alpha){
  const edge=()=>{c.beginPath();q.poly.forEach((a,k)=>{const x=(a.x-q.mid.x)*z,y=-(a.y-q.mid.y)*z;k?c.lineTo(x,y):c.moveTo(x,y)});c.closePath()};
  c.save();edge();c.clip();
  c.rotate(p.rot);c.translate(-X(p.x),-Y(p.y));
- (q.kind==='slab'?slab:post)(c,q.s,{x:p.x-q.mid.x*cos+q.mid.y*sin,y:p.y-q.mid.x*sin-q.mid.y*cos,rot:p.rot},{...look,target:false},alpha);
+ (q.kind==='slab'?slab:post)(c,q.s,{x:p.x-q.mid.x*cos+q.mid.y*sin,y:p.y-q.mid.x*sin-q.mid.y*cos,rot:p.rot},{...look,target:false,part:q.span||(q.span=span(q.poly))},alpha);
  c.restore();
  if(q.kind==='slab'||q.s.direct){c.globalAlpha=alpha;c.strokeStyle=look.target?'#000':look.line;c.lineWidth=look.target?1.8:1.1*z;c.lineJoin='round';edge();c.stroke()}
  c.restore()
@@ -376,7 +382,7 @@ function list(){
   :`<p class="towerlist"><b>Towers:</b> ${known.map(([t,k])=>t===p?`<b aria-current="true">${esc(t.title)}</b>`:`<a href="#map/tower?root=${encodeURIComponent(t.tops[0])}" data-tower="open:${k}">${esc(t.title)}</a>`).join('&nbsp;<span aria-hidden="true">·</span> ')}&nbsp;<span aria-hidden="true">·</span> ${find}</p>`)
   +(p?`<p class="towerwhy"><span>${esc(p.why)}</span> ${!v.no.has(byName(p.pull))?'':button('pull:'+byName(p.pull),'Pull '+v.no.get(byName(p.pull))+', '+esc(title(byName(p.pull))),!v.standing.includes(byName(p.pull)))}</p>`:'');
  el('towerdock').innerHTML=`<div class="towerbar"><p id="towerline" role="status"></p><div class="toweracts">${button('pull','Pull it out')}${button('undo','Undo')}${button('reset','Reset')}${button('read','Read statement')}${button('root','Build its own tower')}</div></div>
- <p class="towercaption"><b>Figure 1.</b> A post stands under a result for each result that it needs. A dashed post, or a number in brackets, leads through results that are not shown. <span class="above">Orange</span> blocks rest on the one you point at, and <span class="below">blue</span> blocks hold it up. The blocks fall under gravity as stone would, with one rule added: a proof needs all of its supports, so when one goes, the others go too. A falling block breaks where it is hit hard enough, after about a third of a storey of free fall for one of ordinary size. Larger blocks break more easily and small pieces less, as in real stone. What still stands never breaks, because a result does not depend on what rests on it.</p>
+ <p class="towercaption"><b>Figure 1.</b> A post stands under a result for each result that it needs. A dashed post, or a number in brackets, leads through results that are not shown. <span class="above">Orange</span> blocks rest on the one you point at, and <span class="below">blue</span> blocks hold it up. The blocks fall under gravity as stone would, with one rule added: a proof needs all of its supports, so when one goes, the others go too. A falling block breaks where it is hit hard enough, after about a third of a storey of free fall for one of ordinary size. The pieces can break again. Larger ones break more easily than small ones, as in real stone, and cracked ones sooner still. What still stands never breaks, because a result does not depend on what rests on it.</p>
  <div class="wide"><table class="towertable"><thead><tr><th class="num">No.</th><th>Result</th><th class="kind">Kind</th><th>Uses</th><th class="num">Falls with it</th></tr></thead><tbody></tbody></table></div>`;
  rows();line()
 }

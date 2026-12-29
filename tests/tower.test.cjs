@@ -228,6 +228,20 @@ test('the same pull breaks the same way each time', () => {
   const a = run(); assert.ok(a.includes(0)); assert.deepEqual(run(), a);
 });
 
+test('broken pieces break again, several times over, and stay within the limit', () => {
+  for (const t of [presets[0], presets[5]]) {
+    const links = supports(nodes, t.shown), plan = layout(t.shown, links.edges, WIDE);
+    const sim = collapse(planck, plan, t.shown, idx.get(t.pull), links.below, { wall: 545, auto: 1 });
+    let most = 0;
+    for (let k = 0; k < 200; k++) { sim.step(1 / 60); most = Math.max(most, sim.world.getBodyCount()); }
+    assert.ok(Math.max(...sim.broken.map(q => q.age || 0)) >= 4, 'at least five breaks in a row');
+    assert.ok(most <= 330, most + ' bodies');
+    const whole = sim.parts.filter(q => !q.shard).reduce((a, q) => a + area(q.poly), 0);
+    const left = sim.parts.filter(q => !q.gone).reduce((a, q) => a + area(q.poly), 0);
+    assert.ok(Math.abs(left / whole - 1) < 1e-3, 'nothing is lost');
+  }
+});
+
 test('click, Undo and Reset work during and after a collapse', () => {
   const p = page(), { view, tower } = p;
   tower.show();
