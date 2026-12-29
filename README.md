@@ -1,7 +1,7 @@
 # Physlib Extensions
 
-Explore six Lean physics libraries in the [project site](https://tonyxtyan.github.io/physlib_Extensions/)
-and [theorem map](https://tonyxtyan.github.io/physlib_Extensions/map/). The libraries own their Lean
+Explore eight Lean physics libraries in the [project site](https://tonyxtyan.github.io/physlib_Extensions/)
+and six of them in the [theorem map](https://tonyxtyan.github.io/physlib_Extensions/map/). The libraries own their Lean
 builds and reference manuals. This repository publishes a static snapshot of their relationships.
 
 ## Local checks
@@ -44,8 +44,11 @@ same browser storage keys on `tonyxtyan.github.io`.
 
 The original [portfolio pages](https://github.com/TonyXTYan/TonyXTYan.github.io/tree/e9adbeccf02e2e6818f9594f481c348e2114d03b/lean)
 and [bookmark tests](https://github.com/TonyXTYan/TonyXTYan.github.io/blob/e9adbeccf02e2e6818f9594f481c348e2114d03b/tests/theorem-map.test.cjs)
-came from portfolio commit `e9adbec`. The landing page lists all six libraries. The map footer and
-`site/map/data/index.json` record their source revisions.
+came from portfolio commit `e9adbec`. The landing page lists all eight libraries. The map footer and
+`site/map/data/index.json` record the source revisions of the six on the map.
+[physlib_ClassicalMechanics](https://github.com/TonyXTYan/physlib_ClassicalMechanics) and
+[physlib_MathematicalPhysics](https://github.com/TonyXTYan/physlib_MathematicalPhysics) are newer than the snapshot and
+join the map when its data is next made.
 
 Keep the files under `site/map/data/` together. Positions, edges, traces and records depend on
 the same declaration order. Keep the licences and acknowledgements in `site/map/notices/`.

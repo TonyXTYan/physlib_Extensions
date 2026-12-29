@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Physics in Lean | Tony XT Yan</title>
-<meta name="description" content="Explore six Lean 4 physics libraries, inspect their assumptions and follow proof dependencies in the theorem map.">
+<meta name="description" content="Explore eight Lean 4 physics libraries, inspect their assumptions and follow proof dependencies in the theorem map.">
 <link rel="canonical" href="https://tonyxtyan.github.io/physlib_Extensions/">
 </head>
 <body bgcolor="#ffffff" text="#000000" link="#0000ee" vlink="#551a8b" alink="#ff0000">
@@ -13,12 +13,13 @@
 
 <h1>Physics in Lean</h1>
 
-<p>Six libraries of physics proofs that a computer has checked, line by line, in
+<p>Eight libraries of physics proofs that a computer has checked, line by line, in
 <a href="https://lean-lang.org/">Lean 4</a>. Each one says what it proves, and names every step that is still
-an assumption.</p>
+an assumption. Two of them, classical mechanics and mathematical physics, have only just started.</p>
 
 <p>The <a href="map/">theorem map</a> shows each result as a dot. Select a result to see what its proof uses and what uses it.
-The table at the foot of the map lists the exact revisions it uses. The library links below lead to the current documentation.</p>
+The table at the foot of the map lists the exact revisions it uses. The two newest libraries are not on the map yet.
+The library links below lead to the current documentation.</p>
 
 <details>
 <summary>Earlier diagram of four libraries</summary>
@@ -109,7 +110,21 @@ Examples include a two-level Otto engine and a stationary current.<br>
 
 <dt><a href="https://github.com/TonyXTYan/physlib_Electromagnetism/blob/main/docs/README.md"><b>Electromagnetism</b></a></dt>
 <dd>Maxwell fields, waves, material response and radiation.<br>
-[<a href="https://github.com/TonyXTYan/physlib_Electromagnetism/blob/main/docs/README.md">all results</a>] [<a href="https://github.com/TonyXTYan/physlib_Electromagnetism">code</a>]
+[<a href="https://github.com/TonyXTYan/physlib_Electromagnetism/blob/main/docs/README.md">all results</a>] [<a href="https://github.com/TonyXTYan/physlib_Electromagnetism">code</a>]<br><br>
+</dd>
+
+<dt><a href="https://github.com/TonyXTYan/physlib_ClassicalMechanics"><b>Classical mechanics</b></a></dt>
+<dd>Just started, with one result: the kinetic energy of a system of particles is at least that of its
+centre of mass.<br>
+<b>Not covered:</b> everything else. Physlib itself already has much of the subject.<br>
+[<a href="https://github.com/TonyXTYan/physlib_ClassicalMechanics#what-is-proved">all results</a>] [<a href="https://github.com/TonyXTYan/physlib_ClassicalMechanics">code</a>]<br><br>
+</dd>
+
+<dt><a href="https://github.com/TonyXTYan/physlib_MathematicalPhysics"><b>Mathematical physics</b></a></dt>
+<dd>Just started, with two results: the square and the cube of the matrix of a cross product. The cube is what lets the
+exponential series of a rotation be summed.<br>
+<b>Not covered:</b> everything else. General mathematics is in Mathlib.<br>
+[<a href="https://github.com/TonyXTYan/physlib_MathematicalPhysics#what-is-proved">all results</a>] [<a href="https://github.com/TonyXTYan/physlib_MathematicalPhysics">code</a>]
 </dd>
 </dl>
 
@@ -143,6 +158,8 @@ rev = "4d03e37fd69c27108ab747ef6037fd1bad694506"
 <tr><td>physlib_Relativity</td><td><code>PhysLib_Relativity</code></td></tr>
 <tr><td>physlib_StatisticalMechanics</td><td><code>PhyslibStatisticalMechanics</code></td></tr>
 <tr><td>physlib_Electromagnetism</td><td><code>PhyslibElectromagnetism</code></td></tr>
+<tr><td>physlib_ClassicalMechanics</td><td><code>PhyslibClassicalMechanics</code></td></tr>
+<tr><td>physlib_MathematicalPhysics</td><td><code>PhyslibMathematicalPhysics</code></td></tr>
 </table>
 </div>
 
@@ -151,11 +168,11 @@ rev = "4d03e37fd69c27108ab747ef6037fd1bad694506"
 
 <h2>What they build on</h2>
 
-<p>The six libraries use <a href="https://github.com/leanprover-community/mathlib4">Mathlib</a>
+<p>All eight libraries use <a href="https://github.com/leanprover-community/mathlib4">Mathlib</a>
 and <a href="https://github.com/TonyXTYan/physlib">a fork</a> of the community physics library
 <a href="https://github.com/leanprover-community/physlib">Physlib</a>. Quantum optics and electromagnetism also use
 <a href="https://github.com/TonyXTYan/TauCeti">a fork of TauCeti</a>.
-See the <a href="map/#map/foundations">repository diagram</a> for dependencies, licences and revisions.</p>
+See the <a href="map/#map/foundations">repository diagram</a> for the dependencies, licences and revisions of the six libraries on the map.</p>
 
 <hr>
 
