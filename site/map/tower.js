@@ -36,7 +36,7 @@ const TOWERS=[
   names:{"PhyslibColdAtoms.Scattering.measurePreserving_turn":"Turning keeps solid angle","PhyslibColdAtoms.Scattering.legendre":"Legendre polynomials","PhyslibColdAtoms.Scattering.legendre_ode":"Legendre’s equation","PhyslibColdAtoms.Scattering.integral_mul_legendre":"Averages about an axis","PhyslibColdAtoms.Scattering.integral_legendre_mul_axis":"Nothing shared on an axis","PhyslibColdAtoms.Scattering.integral_legendre_sq":"Size of one wave","PhyslibColdAtoms.Scattering.integral_legendre_mul_of_ne":"Different waves do not mix","PhyslibColdAtoms.Scattering.integral_legendre_mul_self":"One wave repeats itself","PhyslibColdAtoms.Scattering.hasSum_integral_waveSum":"Sum and integral swap","PhyslibColdAtoms.Scattering.integral_waveSum_mul_legendre":"The amplitude on one wave","PhyslibColdAtoms.Scattering.integral_waveSum_mul_conj":"The same for two beams","PhyslibColdAtoms.Scattering.integral_norm_sq_waveSum":"The optical theorem"}}
 ];
 const tower=(()=>{
-const C=towerCore,HEADROOM=64,GROUND=26,PALE='#f1f4f9',INK='#455469',FONT='"Times New Roman",Times,serif';
+const C=towerCore,HEADROOM=34,GROUND=26,PALE='#f1f4f9',INK='#455469',FONT='"Times New Roman",Times,serif';
 const v={
  root:'',missing:'',preset:null,tops:[],shown:[],standing:[],past:[],plan:null,uses:null,no:new Map(),
  target:-1,hover:-1,z:1,zoom:1,panX:0,w:0,h:0,sim:null,film:null,back:null,fade:0,raf:0,down:null,drawn:false
@@ -208,18 +208,18 @@ function slab(c,s,p,look,alpha=1){
  const z=v.z,w=s.w*z,h=s.h*z,n=nodes[s.id],small=narrow(),top=v.tops.includes(s.id);
  c.save();c.globalAlpha=alpha;c.translate(X(p.x),Y(p.y));c.rotate(-(p.rot||0));
  bevel(c,w,h,look.fill,look.line,z);
- if(top){c.strokeStyle=look.line;c.lineWidth=1*z;c.strokeRect(-w/2+4.5*z,-h/2+4.5*z,w-9*z,h-9*z)}
+ if(top){c.strokeStyle=look.line;c.lineWidth=1*z;c.strokeRect(-w/2+3*z,-h/2+3*z,w-6*z,h-6*z)}
  if(look.target){c.strokeStyle='#000';c.lineWidth=2.4;c.strokeRect(-w/2,-h/2,w,h)}
  const t=v.no.get(s.id)+'  '+title(s.id),size=(small?13:14.5)*z;
  c.textAlign='center';c.textBaseline='alphabetic';c.fillStyle='#000';c.font='bold '+size+'px '+FONT;
  const tw=c.measureText(t).width,r=3.6*z;
- c.fillText(t,r*1.6,-1.5*z);
- c.fillStyle=colors[n.lib];const dx=-tw/2-r*.9,dy=-6*z;c.beginPath();
+ c.fillText(t,r*1.6,-2*z);
+ c.fillStyle=colors[n.lib];const dx=-tw/2-r*.9,dy=-6.5*z;c.beginPath();
  if(n.type===1){c.moveTo(dx,dy-r*1.2);c.lineTo(dx+r*1.2,dy);c.lineTo(dx,dy+r*1.2);c.lineTo(dx-r*1.2,dy)}
  else if(n.type===2)c.rect(dx-r*.9,dy-r*.9,r*1.8,r*1.8);
  else c.arc(dx,dy,r,0,7);
  c.fill();
- c.fillStyle='#485365';c.font=(small?11:12)*z+'px '+FONT;c.fillText(note(s.id),0,12.5*z);
+ c.fillStyle='#485365';c.font=(small?11:12)*z+'px '+FONT;c.fillText(note(s.id),0,11.2*z);
  c.restore()
 }
 function post(c,s,p,look,alpha=1){
@@ -343,7 +343,7 @@ const button=(act,label,off=false)=>`<button type="button" data-tower="${act}" $
 function list(){
  const p=v.preset;
  el('towerpick').innerHTML=`<p class="towerlist"><b>Towers:</b> ${TOWERS.map((t,k)=>byName(t.tops[0])<0?'':t===p?`<b aria-current="true">${esc(t.title)}</b>`:`<a href="#map/tower?root=${encodeURIComponent(t.tops[0])}" data-tower="open:${k}">${esc(t.title)}</a>`).filter(Boolean).join(' <span aria-hidden="true">·</span> ')} <span aria-hidden="true">·</span> <button type="button" class="textlink" data-tower="find">any other result</button></p>`
-  +(p?`<p class="towerwhy">${esc(p.why)} ${!v.no.has(byName(p.pull))?'':button('pull:'+byName(p.pull),'Pull '+v.no.get(byName(p.pull))+', '+esc(title(byName(p.pull))),!v.standing.includes(byName(p.pull)))}</p>`:'');
+  +(p?`<p class="towerwhy"><span>${esc(p.why)}</span> ${!v.no.has(byName(p.pull))?'':button('pull:'+byName(p.pull),'Pull '+v.no.get(byName(p.pull))+', '+esc(title(byName(p.pull))),!v.standing.includes(byName(p.pull)))}</p>`:'');
  el('towerdock').innerHTML=`<div class="towerbar"><p id="towerline" role="status"></p><div class="toweracts">${button('pull','Pull it out')}${button('undo','Undo')}${button('reset','Reset')}${button('read','Read statement')}${button('root','Build its own tower')}</div></div>
  <p class="towercaption"><b>Figure 1.</b> A post stands under a result for each result that it needs. A dashed post, or a number in brackets, leads through results that are not shown. <span class="above">Orange</span> blocks rest on the one you point at, and <span class="below">blue</span> blocks hold it up. The blocks fall under gravity as stone would, with one rule added: a proof needs all of its supports, so when one goes, the others go too.</p>
  <div class="wide"><table class="towertable"><thead><tr><th class="num">No.</th><th>Result</th><th class="kind">Kind</th><th>Uses</th><th class="num">Falls with it</th></tr></thead><tbody></tbody></table></div>`;
