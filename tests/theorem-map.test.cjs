@@ -5,10 +5,10 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const site = path.join(__dirname, '../site');
-const root = path.join(site, 'map');
+const root = path.join(site, 'explorer');
 const read = file => fs.readFileSync(path.join(root, file), 'utf8');
 const data = file => JSON.parse(read('data/' + file + '.json'));
-const old = JSON.parse(read('data.json'));
+const old = JSON.parse(fs.readFileSync(path.join(site, 'map/data.json'), 'utf8'));
 const {nodes, modules, edges} = data('index');
 const results = nodes.map(([name, lib, , m]) => ({name, module: modules[m], ext: lib >= 6}));
 const index = new Map(results.map(({name}, i) => [name, i]));
@@ -70,7 +70,7 @@ test('the landing page and explorer work below the project prefix', () => {
   const libraries = data('index').repos.slice(0, 6);
   const home = 'https://tonyxtyan.github.io/physlib_Extensions/';
   const docs = new Set(libraries.map(({repo}) => '/' + repo.split('/')[1] + '/'));
-  const explorer = new URL('map/', home).href;
+  const explorer = new URL('explorer/', home).href;
   const sitemap = fs.readFileSync(path.join(site, 'sitemap.xml'), 'utf8');
   const landing = fs.readFileSync(path.join(site, 'index.html'), 'utf8');
   for (const [page, url, next] of [[landing, home, explorer], [read('index.html'), explorer, home]]) {
@@ -103,4 +103,53 @@ test('the map includes upstream traces, comparisons, audit source and notices', 
   for (const file of ['data/VerifyAudit.lean', 'notices/Apache-2.0.txt', 'notices/Lean4EM.txt', 'notices/MaxwellLean.txt']) {
     assert.ok(read(file).trim(), file);
   }
+});
+
+// The part of the page that reads and writes its address, with what it would open noted instead.
+function address(hash) {
+  const app = read('app.js'), code = app.slice(app.indexOf('function routeKey'), app.indexOf('function row('));
+  const page = {
+    URLSearchParams, location: { hash }, nodes: results.map((r, i) => ({ ...r, i, lib: 0 })), idx: index, repos: Array(13).fill({}), pairs: [],
+    proofGroups: Array(9).fill({}), history: { replaceState: (a, b, to) => { page.location.hash = to; }, pushState: (a, b, to) => { page.location.hash = to; } },
+    state: { view: 'map', method: 'graph', layout: 'grid', trace: -1, area: null, source: -1, compare: 0, sel: -1, towerRoot: '' },
+    here: () => page.state.view === 'map' && page.state.method === 'list' ? 'list' : page.state.view,
+    foundations: { active: () => page.state.layout === 'foundations' && page.state.view === 'map', query: () => page.asked, open(root, to) { page.asked = '?root=' + root + (to && '&to=' + to); page.state.layout = 'foundations'; } },
+    flow: { open(search) { page.asked = String(search || '') && '?' + search; page.state.layout = 'foundations'; } },
+    tower: { open(name) { page.state.towerRoot = name; } }, graph: {}, mapBookmark: resolve,
+    inspect(i) { page.state.sel = i; }, closeInspector() {}, closeSearch() {}, resetFilters() {}, render() {}, listPage() {}
+  };
+  vm.runInNewContext(code + '\nthis.route=route;this.updateURL=updateURL;', page);
+  page.route();
+  const opened = page.location.hash;
+  page.updateURL();
+  return { ...page.state, opened, kept: page.location.hash };
+}
+
+test('every view has a short address, and the older links open the same view', () => {
+  const name = results[0].name, tower = '?root=' + encodeURIComponent(name);
+  const views = { grid: '', network: '/network', tower: '/tower', paths: '/paths', foundations: '/foundations', list: '/list', 'trace/3': '/trace/3' };
+  for (const [now, before] of Object.entries(views)) for (const more of ['', now === 'tower' || now === 'foundations' ? tower : '?result=' + encodeURIComponent(name)]) {
+    const fresh = address('#' + now + more), old = address('#map' + before + more);
+    assert.equal(fresh.opened, '#' + now + more);
+    assert.equal(fresh.kept, '#' + now + more);
+    assert.deepEqual(old, fresh);
+    assert.equal(fresh.view, 'map');
+    assert.equal(now === 'list' ? fresh.method : now.startsWith('trace') ? 'trace' + fresh.trace : fresh.layout, now === 'trace/3' ? 'trace3' : now);
+  }
+  assert.equal(address('').layout, 'grid');
+  assert.equal(address('#compare/2').compare, 2);
+  assert.equal(address('#saved').view, 'saved');
+  assert.equal(address('#' + encodeURIComponent(name)).sel, 0);
+});
+
+test('the old page sends its visitors on with the rest of their address', () => {
+  const script = fs.readFileSync(path.join(site, 'map/index.html'), 'utf8').match(/<script>(.*)<\/script>/)[1];
+  let to;
+  vm.runInNewContext(script, { location: { search: '?a=1', hash: '#map/tower?root=x', replace: url => { to = url; } } });
+  const home = 'https://tonyxtyan.github.io/physlib_Extensions/';
+  assert.equal(new URL(to, home + 'map/').href, home + 'explorer/?a=1#map/tower?root=x');
+});
+
+test('no link in the page uses an older address', () => {
+  for (const file of fs.readdirSync(root).filter(f => /\.(js|html)$/.test(f))) assert.doesNotMatch(read(file), /#map\b/, file);
 });

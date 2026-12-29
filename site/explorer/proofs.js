@@ -22,19 +22,19 @@ function forkIcon(single=false){
  return `<svg width="36" height="18" viewBox="0 0 36 18" aria-hidden="true"><g fill="none" stroke-width="1.8">${single?'<path d="M3 9 H32" stroke="#333"/>':'<path d="M3 9 C12 9 9 2.5 18 2.5 S25 9 33 9" stroke="#1d4ed8"/><path d="M3 9 C12 9 9 15.5 18 15.5 S25 9 33 9" stroke="#c2410c"/>'}</g><circle cx="3" cy="9" r="2.5"/><circle cx="33" cy="9" r="3"/></svg>`
 }
 const matchLink=(i,text)=>`<a data-match="${i}" href="#compare/${i}">${text||esc(proofGroups[i].label)}</a>`;
-const traceLink=(i,text='See these results on the grid')=>`<a data-trace="${i}" href="#map/trace/${i}">${text}</a>`;
-const pathLink=()=>'<a data-layout="paths" href="#map/paths">Proof paths</a>';
+const traceLink=(i,text='See these results on the grid')=>`<a data-trace="${i}" href="#trace/${i}">${text}</a>`;
+const pathLink=()=>'<a data-layout="paths" href="#paths">Proof paths</a>';
 function layoutNav(){
  el('viewlinks').hidden=state.view!=='map'||state.method==='list';
  const options=[['grid','Grid'],['network','Network'],['tower','Tower'],['paths','Proof paths'],['foundations','Foundations']];
  el('viewlinks').innerHTML=options.map(([k,label])=>{
   const text=(k==='paths'?forkIcon():'')+label;
-  const href=k==='tower'&&state.towerRoot?'#map/tower?root='+encodeURIComponent(state.towerRoot):'#map'+(k==='grid'?'':'/'+k);
+  const href=k==='tower'&&state.towerRoot?'#tower?root='+encodeURIComponent(state.towerRoot):'#'+k;
   return k===state.layout&&state.trace<0?`<b aria-current="page">${text}</b>`:`<a href="${href}" data-layout="${k}">${text}</a>`
  }).join('');
  const t=proofGroups[state.trace];el('tracebar').hidden=!t||here()!=='map';
  if(t&&here()==='map'){
-  el('tracebar').innerHTML=`<h2>${esc(t.label)}</h2><p>${matchLink(t.i,t.sides.length===1?'See why the names match':'Compare the proofs')} · <a href="#map" data-layout="grid">Restore the full grid</a></p>${breakdown(t)}`;
+  el('tracebar').innerHTML=`<h2>${esc(t.label)}</h2><p>${matchLink(t.i,t.sides.length===1?'See why the names match':'Compare the proofs')} · <a href="#grid" data-layout="grid">Restore the full grid</a></p>${breakdown(t)}`;
  }
 }
 function showLayout(mode,trace=-1,push=true){
@@ -63,7 +63,7 @@ function traceKey(){
  return '<span class="tracekey">'+parts.join(' &nbsp; ')+'</span>'
 }
 function gridKey(){
- return `<span title="Number of declarations that use this result, directly or indirectly">Used by</span> ${['100+','10–99','1–9','none'].map((s,i)=>`<span><i class="swatch" style="--dot:${['#1b2a63','#4f66a3','#8c9cc4','#c0c8da'][i]}"></i>${s}</span>`).join('')} <span class="matches">◎ <a data-layout="paths" href="#map/paths">Same statement</a></span>`
+ return `<span title="Number of declarations that use this result, directly or indirectly">Used by</span> ${['100+','10–99','1–9','none'].map((s,i)=>`<span><i class="swatch" style="--dot:${['#1b2a63','#4f66a3','#8c9cc4','#c0c8da'][i]}"></i>${s}</span>`).join('')} <span class="matches">◎ <a data-layout="paths" href="#paths">Same statement</a></span>`
 }
 function laneList(j,whole){
  const r=graph.grid.rows[j],lib=r.lib;

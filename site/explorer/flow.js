@@ -35,7 +35,7 @@ const flow={
  name(key){return this.titles[key]||repos[key]?.name||this.support[key]?.name||key},
  repositoryLink(id,label){
   return this.rightOrder.includes(String(id))?
-   `<a href="#map/foundations?up=${id}" data-connect="${id}" aria-label="${esc(this.name(id))} · ${esc(label)}">${esc(label)}</a>`:
+   `<a href="#foundations?up=${id}" data-connect="${id}" aria-label="${esc(this.name(id))} · ${esc(label)}">${esc(label)}</a>`:
    '<span class="soft">No first-step connections</span>'
  },
  connect(id){
@@ -132,7 +132,7 @@ const flow={
     box.removeAttribute('role');
     container.querySelector('.flow-options').hidden=true;
     for(const b of container.querySelectorAll('button[data-jump-to]'))b.disabled=b.dataset.jumpTo!=='flow-repos';
-    box.innerHTML='<p>Could not load the library overview. <a href="#map/foundations" data-flow-back>Retry</a></p>'+this.directory()
+    box.innerHTML='<p>Could not load the library overview. <a href="#foundations" data-flow-back>Retry</a></p>'+this.directory()
    }
    return
   }
@@ -409,7 +409,7 @@ const flow={
   el('flow-info').innerHTML=`<b>${esc(this.title(a,b))}</b> · ${fmt(data.count)} upstream ${data.count===1?'declaration':'declarations'} · ${fmt(data.refs)} ${data.refs===1?'reference':'references'}`
  },
  trace(t,i){
-  const n=nodes[i],href='#map/foundations'+foundations.query(n.name,t.name);
+  const n=nodes[i],href='#foundations'+foundations.query(n.name,t.name);
   return `<a href="${esc(href)}" data-base="${esc(n.name)}" data-to="${esc(t.name)}" title="${esc(n.name+' → '+t.name)}">${esc(short(n))}</a>`
  },
  evidence(){
