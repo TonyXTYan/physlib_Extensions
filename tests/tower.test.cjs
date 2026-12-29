@@ -246,6 +246,19 @@ test('arrow keys reach blocks, Enter pulls and I opens the statement', () => {
   const n = view.standing.length; p.key('Enter'); assert.ok(view.standing.length < n);
 });
 
+test('after a pull the table counts only what can still fall', () => {
+  const p = page(1100, { still: true }), { view } = p;
+  p.tower.show(); p.tower.pull(idx.get(presets[0].pull));
+  const html = p.element('towerdock').querySelector('tbody').innerHTML;
+  for (const i of view.shown) {
+    const row = html.split('<tr ').find(r => r.startsWith(`data-row="${i}"`)), last = row.match(/<td class="num">([^<]*)<\/td><\/tr>/)[1];
+    if (!view.standing.includes(i)) { assert.equal(last, 'fallen'); continue; }
+    const left = core.falls(view.uses.below, view.standing, i).length - 1;
+    assert.equal(last, left ? String(left) : 'nothing');
+  }
+  assert.ok(view.standing.some(i => core.falls(view.uses.below, view.shown, i).length > core.falls(view.uses.below, view.standing, i).length));
+});
+
 test('with reduced motion a pull is immediate', () => {
   const p = page(1100, { still: true });
   p.tower.show(); p.tower.pull(idx.get(presets[0].pull));

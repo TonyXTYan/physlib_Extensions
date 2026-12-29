@@ -303,9 +303,11 @@ function resize(){
  const tall=w<560?1:Math.max(.8,((window.innerHeight||900)-150)/(ph+HEADROOM+GROUND));
  v.z=Math.min(1,w/pw,tall)*v.zoom;
  const roomy=document.body.classList.contains('expanded')?stage.clientHeight:0;
- v.h=Math.max(roomy||0,Math.ceil(ph*v.z+HEADROOM*Math.min(1,v.z)+GROUND));
+ const need=Math.ceil(ph*v.z+HEADROOM*Math.min(1,v.z)+GROUND);
+ v.h=Math.max(roomy,need);
  const most=Math.max(0,(pw*v.z-w)/2);v.panX=Math.max(-most,Math.min(most,v.panX));
- if(!roomy)stage.style.height=v.h+'px';
+ // Expanded, the drawing fills the screen, and the board scrolls when the tower is taller.
+ stage.style.minHeight=roomy?need+'px':'';if(!roomy)stage.style.height=v.h+'px';
  const d=Math.min(2.5,window.devicePixelRatio||1);
  if(canvas.width!==Math.round(w*d)||canvas.height!==Math.round(v.h*d)){canvas.width=Math.round(w*d);canvas.height=Math.round(v.h*d)}
  canvas.style.width=w+'px';canvas.style.height=v.h+'px';
@@ -360,7 +362,7 @@ function rows(){
  const body=el('towerdock').querySelector('tbody');if(!body)return;
  const up=new Set(v.standing);
  body.innerHTML=v.shown.map(i=>{
-  const n=nodes[i],drop=C.falls(v.uses.below,v.shown,i).length-1,text=title(i),lean=short(n);
+  const n=nodes[i],drop=up.has(i)?willFall(i).length-1:0,text=title(i),lean=short(n);
   return `<tr data-row="${i}" class="${up.has(i)?'':'fell'}${i===v.target?' picked':''}"><td class="num"><button type="button" class="textlink" data-tower="aim:${i}" aria-label="Point at ${v.no.get(i)}, ${esc(text)}">${v.no.get(i)}</button></td><td>${resultLink(n,esc(text))}${text===lean?'':` <code>${esc(lean)}</code>`}</td><td class="kind">${dot(n.lib)} ${kindLabel(n.kind)}</td><td>${esc(note(i).replace(/^uses /,''))}</td><td class="num">${up.has(i)?drop||'nothing':'fallen'}</td></tr>`
  }).join('')
 }
@@ -396,7 +398,7 @@ function hide(){
  settle();el('board').classList.remove('tower-mode');
  for(const k of ['towercanvas','towerpick','towerdock'])el(k).hidden=true;
  for(const k of ['graph','overlay','labels'])el(k).hidden=false;
- el('stage').style.height=''
+ el('stage').style.height=el('stage').style.minHeight=''
 }
 function select(i){v.target=v.no.has(i)?i:-1;if(v.target>=0)v.last='';if(active()){rows();line();paint()}}
 

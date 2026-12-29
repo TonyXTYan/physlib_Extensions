@@ -599,6 +599,9 @@ button.flow-end:enabled:hover { background:none; color:#0000ee; text-decoration:
 /* The tower. Its table and caption are plain HTML, set like a figure in a paper. */
 #board.tower-mode #stage { height:auto; min-height:100px; margin:4px 0 0 }
 #board.tower-mode :is(#graph,#overlay,#labels,#tip,#axis) { display:none }
+.expanded #workspace #board.tower-mode { overflow-y:auto }
+.expanded #board.tower-mode #stage { flex:1 0 0px }
+.expanded #board.tower-mode :is(.towercaption,.wide) { display:none }
 #towercanvas { position:relative; height:auto; touch-action:pan-y; user-select:none; -webkit-user-select:none }
 #towercanvas:focus-visible { outline:1px dotted #000; outline-offset:-2px }
 .towerlist,.towerwhy { margin:.35em 0; line-height:1.5 }
