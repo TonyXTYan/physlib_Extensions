@@ -306,6 +306,9 @@ function world(P,plan,opt={}){
  // Rubble that has come to rest is set in place, where it costs nothing, until something
  // strikes it or what it lies on gives way.
  const settle=q=>{
+  // Whatever holds it up must have been set first, or it could slip away and leave this in the air.
+  const y=q.b.getPosition().y;
+  for(let c=q.b.getContactList();c;c=c.next){const n=c.other.getUserData();if(n?.loose&&!n.set&&c.contact.isTouching()&&c.contact.isEnabled()&&c.other.getPosition().y<y)return}
   for(let c=q.b.getContactList();c;c=c.next){const n=c.other.getUserData();if(n&&c.contact.isTouching()&&c.contact.isEnabled()){(q.near||=new Set()).add(n);(n.near||=new Set()).add(q)}}
   q.set=true;q.b.setType('static');moving--
  };
@@ -461,7 +464,7 @@ function collapse(P,plan,standing,pulled,below,opt={}){
  };
  const kick=({l,side})=>{
   if(l.gone)return;
-  if(l.set)sim.wake(l);
+  if(l.set||l.near)sim.wake(l);
   for(let f=l.b.getFixtureList();f;f=f.getNext())f.setFriction(.02);
   for(let k=l.b.getContactList();k;k=k.next)k.contact.setFriction(.02);
   l.b.setAwake(true);l.b.setLinearVelocity(new P.Vec2(side*4,.4));l.b.setAngularVelocity(-side*3)

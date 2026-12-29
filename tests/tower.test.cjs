@@ -360,6 +360,60 @@ test('there are as many pieces as the computer can move, and what it managed is 
   assert.ok(core.weigh(planck) > 0);
 });
 
+// A worker whose answers wait until they are fetched, as they do in a browser.
+function threaded(p) {
+  const { context } = p, mail = [];
+  context.setTimeout = () => 0; context.clearTimeout = () => {};
+  context.Worker = function (file) {
+    const inside = { postMessage: data => mail.push(() => this.onmessage({ data })), performance, fetch: async () => ({ ok: false }),
+      importScripts: (...f) => { for (const k of f) if (k.includes('planck.min')) inside.planck = context.planck; else vm.runInContext(read(k), inside); } };
+    vm.createContext(inside); this.terminate = () => {};
+    this.postMessage = m => mail.push(() => inside.onmessage({ data: structuredClone(m) }));
+    vm.runInContext(read(file), inside);
+  };
+  return async () => { while (mail.length) mail.shift()(); for (let k = 0; k < 5; k++) await null; };
+}
+
+test('a block let go while a step is on its way is judged by the answer to it', async () => {
+  const run = async (dx, frames) => {
+    const p = page(), { view, tower } = p, deliver = threaded(p); tower.show(); await deliver();
+    const at = p.where(idx.get(presets[0].pull)), to = x => ({ clientX: at.clientX + x, clientY: at.clientY });
+    p.send('pointerdown', at); p.send('pointermove', to(dx));
+    for (let k = 0; k < frames; k++) { p.frames(1); await deliver(); }
+    // One more step goes out, and the pointer is let go before anything comes back.
+    p.frames(1); assert.ok(view.sim.busy); const out = view.sim.out;
+    p.send('pointerup', to(dx)); if (!out) assert.ok(view.sim, 'nothing is decided yet');
+    await deliver(); return { out, pulled: view.past.length, back: !!view.back };
+  };
+  assert.deepEqual(await run(12, 12), { out: false, pulled: 0, back: true });
+  // Somewhere along a long drag the block comes out in exactly that last step.
+  let met = false;
+  for (let k = 0; k < 40 && !met; k++) { const r = await run(260, k); assert.equal(r.pulled === 1, !r.back); met = !r.out && r.pulled === 1; if (r.out) break; }
+  assert.ok(met);
+});
+
+test('physics that answers every second picture is not taken for slow drawing', async () => {
+  const p = page(), { view, tower } = p, deliver = threaded(p); tower.show(); await deliver();
+  tower.pull(idx.get(presets[0].pull)); view.drawn = 400;
+  for (let k = 0; k < 420 && view.sim; k++) { p.frames(1, 1000 / 120, Infinity); if (k < 60 || k % 2) await deliver(); }
+  assert.ok(view.sim && view.sim.bodies > 100); assert.ok(view.drawn >= 400, 'drawn ' + view.drawn);
+});
+
+test('a collapse that is cut short still corrects the estimate, and zooming starts new sheets', () => {
+  const p = page(), { view, tower } = p; tower.show(); tower.pull(idx.get(presets[0].pull)); p.frames(80);
+  const sheets = view.sim.atlas; assert.ok(sheets); view.z *= 1.1; p.frames(1); assert.notEqual(view.sim.atlas, sheets);
+  view.peak = view.heap * 1.5; const peak = view.peak; tower.undo(); assert.equal(view.heap, peak);
+});
+
+test('rubble is set in place only on what cannot slip away', () => {
+  const plan = { slabs: [{ id: 1, x: 0, y: 19, w: 200, h: BLOCK }, { id: 2, x: 0, y: 57, w: 120, h: BLOCK }], posts: [] };
+  const sim = world(planck, plan, { breaks: true }), [low, top] = sim.parts; top.front = true;
+  for (let k = 0; k < 90; k++) sim.step(1 / 60);
+  assert.ok(!low.set && !top.set, 'the one below can still move');
+  low.front = true; for (let k = 0; k < 90; k++) sim.step(1 / 60);
+  assert.ok(low.set && top.set); assert.ok(sim.still());
+});
+
 test('the physics runs in a worker, and in the page where there is none', async () => {
   const run = async broken => {
     const p = page(), { view, tower, context } = p, mail = [];
