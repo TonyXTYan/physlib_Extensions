@@ -39,7 +39,7 @@ const tower=(()=>{
 const C=towerCore,HEADROOM=34,GROUND=26,CLEAR=30,PALE='#f1f4f9',INK='#455469',FONT='"Times New Roman",Times,serif';
 const v={
  root:'',missing:'',preset:null,tops:[],shown:[],standing:[],past:[],plan:null,uses:null,no:new Map(),
- target:-1,hover:-1,z:1,zoom:1,panX:0,w:0,h:0,sim:null,film:null,back:null,fade:0,raf:0,down:null,heap:.0016,drawn:2000,heavy:0,peak:0,late:0,load:0
+ target:-1,hover:-1,z:1,zoom:1,panX:0,w:0,h:0,sim:null,film:null,back:null,fade:0,raf:0,down:null,heap:.0016,drawn:3000,prompt:0,heavy:0,peak:0,late:0,load:0
 };
 let canvas,ctx,ask=null,own=false,loading=null,films=0;
 const byName=name=>idx.has(name)?idx.get(name):-1;
@@ -162,7 +162,7 @@ function pull(i,grip=null){
  const sim=v.sim=C.film(v.plan,v.standing.slice(),i,new Set(willFall(i))),id=sim.id=++films;
  v.fade=0;
  sim.drag=(x,y)=>{sim.tug={x,y}};sim.release=()=>{sim.tug=null;ask?.({act:'release',id})};
- ask({act:'pull',id,plan:v.plan,standing:v.standing,pulled:i,below:v.uses.below,opt:{wall:Math.max(edge,v.plan.width/2+20),grip,auto:grip?0:side,most:limit()}});
+ ask({act:'pull',id,plan:v.plan,standing:v.standing,pulled:i,below:v.uses.below,opt:{wall:Math.max(edge,v.plan.width/2+20),grip,auto:grip?0:side,most:limit(),total:total()}});
  if(!grip)commit(i);
  refresh();if(!grip)follow();run();return true
 }
@@ -207,46 +207,46 @@ function reset(){
  if(v.past.length===1){undo();return}
  settle();v.last='';v.past=[];v.standing=v.shown.slice();refresh()
 }
-// How many pieces there may be: as many as this computer can move without its pictures
+// How many pieces may move at once: as many as this computer can manage without its pictures
 // coming late. The physics gives its own limit, because a heap costs far more than the same
 // pieces in the air, and by the time it has formed they cannot be put together again.
-// `heap` is the time that a sixtieth of a second takes (see `weigh`), measured when the worker starts, and again in every collapse. Drawing has no
-// such lag, so `drawn` comes down as soon as pictures are late, and is remembered.
-let beat=16.7;
-function limit(){
- const least=narrow()?100:200,most=narrow()?700:2000;
- return Math.round(Math.max(least,Math.min(most,v.drawn,((own?.75:.4)*16.7/pace()/Math.max(v.heap,v.peak))**(1/C.HEAP))))
-}
+// `heap` is the time that a sixtieth of a second takes (see `weigh`), measured when the worker
+// starts, and again in every collapse. Pieces at rest cost nothing, so as the rubble settles
+// there is time to break more of it. All of them have to be drawn: `drawn` is the most there
+// may be in total. It comes down when drawing is late, and climbs again once it is not.
+const MANY=3000,LONG=9;let beat=16.7;
+const total=()=>Math.round(Math.max(narrow()?100:200,Math.min(narrow()?900:MANY,v.drawn)));
+const limit=()=>Math.round(Math.max(narrow()?100:200,Math.min(total(),((own?.75:.4)*16.7/pace()/Math.max(v.heap,v.peak))**(1/C.HEAP))));
 function budget(gap){
  const s=v.sim;
  // The time between pictures on this screen, from the shortest gaps seen.
  beat=Math.max(6.9,Math.min(17.5,beat+(gap-beat)*(gap<beat?.2:.002)));
  v.late+=(Math.min(gap,100)-v.late)*.1;v.load+=(s.cost/beat-v.load)*.1;
- if(s.bodies>limit()*.6&&s.span>0){v.heavy+=(s.cost/60/s.span/s.bodies**C.HEAP-v.heavy)*.1;v.peak=Math.max(v.peak,v.heavy)}
+ if(s.moving>limit()*.6&&s.span>0){v.heavy+=(s.cost/60/s.span/s.moving**C.HEAP-v.heavy)*.1;v.peak=Math.max(v.peak,v.heavy)}
+ v.prompt=v.late<1.25*beat?v.prompt+1:0;
  // With few pieces about, something else is holding the page up, and fewer would not help.
- if(v.late>1.55*beat&&v.load<.8&&s.bodies>limit()*.5){s.behind=true;v.drawn=Math.min(v.drawn,s.bodies*.85)}
+ if(v.late>1.55*beat&&v.load<.8&&s.bodies>limit()*.5)v.drawn=Math.min(v.drawn,s.bodies*.9);
+ else if(v.prompt>30&&s.bodies>v.drawn*.8)v.drawn=Math.min(MANY,Math.max(v.drawn,200)*1.01)
 }
 // Say how far it broke, once it has come to rest.
 function tally(s){
  if(v.peak)v.heap=v.peak;
- // A collapse that kept time throughout may try a few more next time.
- if(!s.behind)v.drawn=Math.min(2000,v.drawn*1.15);
  let n=0;for(let k=0;3*k<s.now.at.length;k++)if(s.parts[k].shard&&s.now.at[3*k]===s.now.at[3*k])n++;
  if(n&&v.last&&!/pieces\.$/.test(v.last)){v.last+=' It broke into '+fmt(n)+' pieces.';line()}
 }
 function run(){
  if(v.raf)return;
- let then=performance.now(),seen=then,owed=0;v.late=beat;v.load=v.heavy=v.peak=0;
+ let then=performance.now(),seen=then,owed=0;v.late=beat;v.load=v.heavy=v.peak=v.prompt=0;
  const tick=now=>{
   const dt=Math.min(.034,(now-then)/1000)*pace();then=now;v.raf=0;
   if(v.sim){
    const s=v.sim;owed=Math.min(.034,owed+dt);
-   if(!s.busy){s.busy=true;s.span=owed;const step={act:'step',id:s.id,dt:owed,most:limit(),tug:s.tug};owed=0;ask(step)}
+   if(!s.busy){s.busy=true;s.span=owed;const step={act:'step',id:s.id,dt:owed,most:limit(),total:total(),tug:s.tug};owed=0;ask(step)}
    if(s.fresh){s.fresh=false;budget(now-seen);seen=now}
    if(v.down?.tug&&s.out&&!v.down.done){v.down.done=true;commit(s.pulled);refresh()}
-   if(s.out&&!v.down?.tug&&(s.time>4.6||s.time>1.6&&s.rest)){if(!v.fade)tally(s);v.fade+=dt/.7;if(v.fade>=1){settle();refresh()}}
+   if(s.out&&!v.down?.tug&&(s.time>LONG||s.time>4.6&&!s.owed||s.time>1.6&&s.rest)){if(!v.fade)tally(s);v.fade+=dt/.7;if(v.fade>=1){settle();refresh()}}
   }else if(v.back){
-   v.back.at-=dt*60*3.2;if(v.back.at<=0)settle()
+   v.back.at-=dt*Math.max(192,v.back.film.reel.length/1.6);if(v.back.at<=0)settle()
   }
   paint();
   if(v.sim||v.back)v.raf=requestAnimationFrame(tick);else refresh()
@@ -483,7 +483,7 @@ function drawList(){
   :`<p class="towerlist"><b>Towers:</b> ${known.map(([t,k])=>t===p?`<b aria-current="true">${esc(t.title)}</b>`:`<a href="#map/tower?root=${encodeURIComponent(t.tops[0])}" data-tower="open:${k}">${esc(t.title)}</a>`).join('&nbsp;<span aria-hidden="true">·</span> ')}&nbsp;<span aria-hidden="true">·</span> ${find}</p>`)
   +(p?`<p class="towerwhy"><span>${esc(p.why)}</span> ${!v.no.has(byName(p.pull))?'':button('pull:'+byName(p.pull),'Pull '+v.no.get(byName(p.pull))+', '+esc(title(byName(p.pull))),!v.standing.includes(byName(p.pull)))}</p>`:'');
  el('towerdock').innerHTML=`<div class="towerbar"><p id="towerline" role="status"></p><div class="toweracts">${button('pull','Pull it out')}${button('undo','Undo')}${button('reset','Reset')}${button('read','Read statement')}${button('root','Build its own tower')}</div></div>
- <p class="towercaption"><b>Figure 1.</b> A post stands under a result for each result that it needs. A dashed post, or a number in brackets, leads through results that are not shown. <span class="above">Orange</span> blocks rest on the one you point at, and <span class="below">blue</span> blocks hold it up. The blocks fall under gravity as stone would, with one rule added: a proof needs all of its supports, so when one goes, the others go too. A falling block breaks where it is hit hard enough, after about a third of a storey of free fall for one of ordinary size. The pieces can break again, into <span title="The physics runs in ${own?'a thread of its own':'the page itself'}">as many as your computer can move smoothly</span>. Larger ones break more easily than small ones, as in real stone, and cracked ones sooner still. What still stands never breaks, because a result does not depend on what rests on it.</p>
+ <p class="towercaption"><b>Figure 1.</b> A post stands under a result for each result that it needs. A dashed post, or a number in brackets, leads through results that are not shown. <span class="above">Orange</span> blocks rest on the one you point at, and <span class="below">blue</span> blocks hold it up. The blocks fall under gravity as stone would, with one rule added: a proof needs all of its supports, so when one goes, the others go too. A falling block breaks where it is hit hard enough, after about a third of a storey of free fall for one of ordinary size. The pieces can break again, and cracked ones go on coming apart <span title="The physics runs in ${own?'a thread of its own':'the page itself'}">for as long as your computer has time to spare</span>. Larger ones break more easily than small ones, as in real stone, and cracked ones sooner still. What still stands never breaks, because a result does not depend on what rests on it.</p>
  <div class="wide"><table class="towertable"><thead><tr><th class="num">No.</th><th>Result</th><th class="kind">Kind</th><th>Uses</th><th class="num">Falls with it</th></tr></thead><tbody></tbody></table></div>`;
  rows();line()
 }

@@ -333,7 +333,7 @@ test('there are as many pieces as the computer can move, and what it managed is 
     tower.show(); view.heap = heap;
     for (let k = 0; k < 2; k++) {
       let peak = 0; tower.pull(idx.get(presets[0].pull));
-      const take = view.sim.take; view.sim.take = m => take({ ...m, cost: heap * m.bodies ** core.HEAP * view.sim.span * 60 });
+      const take = view.sim.take; view.sim.take = m => take({ ...m, cost: heap * m.moving ** core.HEAP * view.sim.span * 60 });
       for (let t = 0; t < 2000 && view.sim;) { const d = view.sim.bodies > most ? ms : 1000 / 60; t += Math.min(d, 34); p.frames(1, d, Infinity); if (view.sim) peak = Math.max(peak, view.sim.bodies); }
       peaks.push(peak); tower.reset(); for (let n = 0; n < 300 && view.back; n++) p.frames(1, 1000 / 60, Infinity);
     }
@@ -387,6 +387,29 @@ test('the physics runs in a worker, and in the page where there is none', async 
     return view;
   };
   for (const broken of [false, true]) { const view = await run(broken); assert.equal(view.standing.length, view.shown.length - goes(presets[0])); }
+});
+
+test('rubble at rest is set in place, wakes when it is struck, and goes on breaking while there is time', () => {
+  const t = presets[2], links = supports(nodes, t.shown), plan = layout(t.shown, links.edges, WIDE);
+  const run = (total, seconds) => {
+    const sim = collapse(planck, plan, t.shown, idx.get(t.pull), links.below, { wall: 545, auto: 1, total }), at = [];
+    let most = 0;
+    for (let k = 0; k < 60 * seconds; k++) { sim.step(1 / 60); most = Math.max(most, sim.moving()); if (k % 60 === 59) at.push(sim.world.getBodyCount()); }
+    // The count kept is the true one, and nothing that has been set hangs in the air.
+    const live = sim.parts.filter(q => q.loose && !q.gone);
+    assert.equal(sim.moving(), live.filter(q => q.b.isDynamic()).length);
+    const before = live.filter(q => q.set).map(q => [q, sim.pose(q).y]);
+    assert.ok(before.length > 100, 'set ' + before.length);
+    for (const [q] of before) if (q.set) sim.wake(q);
+    for (let k = 0; k < 30; k++) sim.step(1 / 60);
+    const sunk = before.filter(([q, y]) => !q.gone && y - sim.pose(q).y > 12).length;
+    assert.ok(sunk < before.length * .03, sunk + ' of ' + before.length + ' were left hanging');
+    return { at, most, sim };
+  };
+  const free = run(2000, 7), full = run(260, 4);
+  assert.ok(free.at[6] > free.at[2] * 1.3, 'it goes on: ' + free.at);
+  assert.ok(free.most < 260 * 1.3, 'moving at once: ' + free.most);
+  assert.ok(full.sim.world.getBodyCount() < 275, 'in all: ' + full.sim.world.getBodyCount());
 });
 
 test('nothing sinks through the ground, or out past the walls', () => {

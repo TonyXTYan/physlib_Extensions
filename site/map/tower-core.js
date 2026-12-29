@@ -216,7 +216,7 @@ const UNIT=60,STONE=BLOCK/.3,G=9.81*STONE/UNIT,TICK=1/240,CROWD=110;
 // larger pieces hold larger flaws, so they are weaker (Griffith). TOUGH is chosen,
 // not derived: a block of ordinary size survives a flat drop of about `DROP` px.
 // A piece from close to a blow keeps some of its cracks (`CRACKED`), so it breaks again sooner.
-const DROP=22,SIZE=78,TOUGH=G*DROP/UNIT,SMALLEST=9,CRACKED=.6,ORDINARY=260;
+const DROP=22,SIZE=78,TOUGH=G*DROP/UNIT,SMALLEST=9,CRACKED=.6,TIRED=.3,ORDINARY=260;
 const area=p=>p.reduce((a,q,k)=>{const r=p[(k+1)%p.length];return a+q.x*r.y-r.x*q.y},0)/2;
 function centre(p){
  let a=0,x=0,y=0;p.forEach((q,k)=>{const r=p[(k+1)%p.length],c=q.x*r.y-r.x*q.y;a+=c;x+=(q.x+r.x)*c;y+=(q.y+r.y)*c});
@@ -262,13 +262,13 @@ function world(P,plan,opt={}){
  solid(w.createBody(),-9000,-300,9000,0,.6);
  // Edges of the page, so that rubble stays in view.
  const edge=w.createBody();if(opt.wall){solid(edge,-opt.wall-300,0,-opt.wall,9000,.1);solid(edge,opt.wall,0,opt.wall+300,9000,.1)}
- const parts=[],slab=new Map();
+ const parts=[],slab=new Map();let moving=0;
  const box=s=>{const x=s.w/2-.05,y=s.h/2;return [{x:-x,y:-y},{x,y:-y},{x,y},{x:-x,y}]};
  const add=(s,kind)=>{
   const loose=opt.loose?opt.loose(s,kind):true;
   const b=w.createBody({type:loose?'dynamic':'static',position:V(s.x,s.y),linearDamping:0,angularDamping:.02});
   b.createFixture({shape:new P.Box((s.w/2-.05)/UNIT,s.h/2/UNIT,new P.Vec2(0,0),0),density:1,friction:.45,restitution:.06,filterCategoryBits:loose?1:2});
-  const part={kind,s,b,loose,home:{x:s.x,y:s.y},poly:box(s),mid:{x:0,y:0},reach:Math.hypot(s.w,s.h)/2,worn:0};b.setUserData(part);parts.push(part);return part
+  const part={kind,s,b,loose,home:{x:s.x,y:s.y},poly:box(s),mid:{x:0,y:0},reach:Math.hypot(s.w,s.h)/2,worn:0,mass:b.getMass()};b.setUserData(part);parts.push(part);if(loose)moving++;return part
  };
  for(const s of plan.slabs)if(!opt.gone||!opt.gone.has(s.id))slab.set(s.id,add(s,'slab'));
  for(const p of plan.posts)if(!opt.gone||!opt.gone.has(p.user)){const q=add(p,'post');q.behind=new Set(p.behind)}
@@ -279,7 +279,7 @@ function world(P,plan,opt={}){
  });
  // Every blow is weighed where it lands. Only what falls can break: what still stands
  // is untouched, because a result does not depend on what rests on it.
- const rnd=random(opt.seed||1),blows=new Map();
+ const rnd=random(opt.seed||1),blows=new Map(),struck=new Set();
  const speed=(b,q,at)=>{
   if(!q?.loose)return {x:0,y:0};
   const c=b.getPosition();return {x:q.vx-q.va*(at.y-c.y),y:q.vy+q.va*(at.x-c.x)}
@@ -296,26 +296,49 @@ function world(P,plan,opt={}){
   if(close<1)return;
   for(const [q,b0,o,sign] of [[a,A,B,-1],[b,B,A,1]]){
    if(!q?.loose||q.gone||q.whole)continue;
-   const d=Math.sqrt(b0.getMass())*UNIT,share=J*close/2/b0.getMass()/(TOUGH*SIZE/d);
+   const d=Math.sqrt(q.mass)*UNIT,share=J*close/2/q.mass/(TOUGH*SIZE/d);
    if(share<.12)continue;
-   q.worn+=share;
+   q.worn+=share;if(q.set)struck.add(q);
+   const l=b0.getLocalPoint(new P.Vec2(at.x,at.y));q.scar={x:l.x,y:l.y};
    const old=blows.get(q);if(!old||old.share<share)blows.set(q,{share,J,at:{...at},n:{x:m.normal.x*sign,y:m.normal.y*sign},o,close})
   }
  });
+ // Rubble that has come to rest is set in place, where it costs nothing, until something
+ // strikes it or what it lies on gives way.
+ const settle=q=>{
+  for(let c=q.b.getContactList();c;c=c.next){const n=c.other.getUserData();if(n&&c.contact.isTouching()&&c.contact.isEnabled()){(q.near||=new Set()).add(n);(n.near||=new Set()).add(q)}}
+  q.set=true;q.b.setType('static');moving--
+ };
+ const wake=q=>{
+  for(const todo=[q];todo.length;){
+   const a=todo.pop();if(a.gone)continue;
+   const y=a.b.getPosition().y;
+   if(a.set){a.set=false;a.b.setType('dynamic');moving++}
+   a.calm=0;a.b.setAwake(true);
+   for(const n of a.near||[])if(n.set&&n.b.getPosition().y>y)todo.push(n);
+   a.near=null
+  }
+ };
+ const fineness=()=>Math.min(SMALLEST/4,Math.max(1,(api.most/ORDINARY)**.6)*(1+.6*api.age)),wide=q=>Math.sqrt(q.mass)*UNIT;
+ const room=q=>moving<=api.most*(q.shard?.92:1.15)&&w.getBodyCount()<api.total;
+ // Cracked stone under load goes on failing slowly (static fatigue), so while the computer has
+ // time to spare the cracked pieces come apart too: `age` runs from 0 to 1 over two such seconds,
+ // and takes the damage that a piece can bear from 1 down to `TIRED`. That pace is chosen.
+ const owing=()=>parts.filter(q=>q.worn>=1-(1-TIRED)*api.age&&q.loose&&!q.gone&&!q.whole&&wide(q)>=SMALLEST/fineness()&&!q.solid);
  const split=(q,hit)=>{
-  const b=q.b,d=Math.sqrt(b.getMass())*UNIT;
+  const b=q.b,d=wide(q),fine=fineness();
   // Late in a big collapse the smaller pieces stop breaking first, so that every block still can.
-  const fine=Math.max(1,(api.most/ORDINARY)**.6);
-  if(d<SMALLEST/fine||w.getBodyCount()>api.most*(q.shard?.92:1.15))return;
+  if(d<SMALLEST/fine||!room(q))return;
   const l=b.getLocalPoint(new P.Vec2(hit.at.x,hit.at.y)),at={x:l.x*UNIT+q.mid.x,y:l.y*UNIT+q.mid.y};
   const xs=q.poly.map(p=>p.x),ys=q.poly.map(p=>p.y),W=Math.max(...xs)-Math.min(...xs),H=Math.max(...ys)-Math.min(...ys);
   const n=Math.max(2,Math.round(fine*Math.min(7,.8+Math.sqrt(q.worn)+.2*Math.max(W/H,H/W))));
-  const cells=shatter(q.poly,at,n,rnd,fine);if(cells.length<2)return;
+  const cells=shatter(q.poly,at,n,rnd,fine);if(cells.length<2){q.solid=true;return}
+  if(q.set||q.near)wake(q);
   // The contact pushed only until the piece gave way, so the rest of the push is taken
   // back from both sides. What is left of the motion goes to the pieces unchanged.
-  const back=hit.J*(1-1/Math.sqrt(Math.max(1,q.worn))),point=new P.Vec2(hit.at.x,hit.at.y);
+  const back=hit.o?hit.J*(1-1/Math.sqrt(Math.max(1,q.worn))):0,point=new P.Vec2(hit.at.x,hit.at.y);
   // If the other piece broke in the same instant, that has been done already.
-  if(!hit.o.getUserData()?.gone){
+  if(hit.o&&!hit.o.getUserData()?.gone){
    b.applyLinearImpulse(new P.Vec2(-hit.n.x*back,-hit.n.y*back),point,true);
    if(hit.o.isDynamic())hit.o.applyLinearImpulse(new P.Vec2(hit.n.x*back,hit.n.y*back),point,true)
   }
@@ -326,17 +349,17 @@ function world(P,plan,opt={}){
    const body=w.createBody({type:'dynamic',position:where,angle:turn,angularDamping:.02});
    body.createFixture({shape:new P.Polygon(cell.map(p=>new P.Vec2((p.x-mid.x)/UNIT,(p.y-mid.y)/UNIT))),density:1,friction:.55,restitution:.08,filterMaskBits:q.front?~2:~0});
    body.setLinearVelocity(v);body.setAngularVelocity(spin);
-   const part={kind:q.kind,s:q.s,b:body,loose:true,home:q.home,poly:cell,mid,reach:Math.max(...cell.map(p=>Math.hypot(p.x-mid.x,p.y-mid.y))),worn:CRACKED*Math.exp(-Math.hypot(mid.x-at.x,mid.y-at.y)/d),shard:true,age:(q.age||0)+1,behind:q.behind,front:q.front,own:q.own};
-   body.setUserData(part);parts.push(part);q.bits.push(part)
+   const part={kind:q.kind,s:q.s,b:body,loose:true,home:q.home,poly:cell,mid,reach:Math.max(...cell.map(p=>Math.hypot(p.x-mid.x,p.y-mid.y))),worn:CRACKED*Math.exp(-Math.hypot(mid.x-at.x,mid.y-at.y)/d),shard:true,age:(q.age||0)+1,behind:q.behind,front:q.front,own:q.own,mass:body.getMass()};
+   moving++;body.setUserData(part);parts.push(part);q.bits.push(part)
   }
   // Chips fly from the blow on plain parabolas, too light to push anything.
-  for(let k=q.shard?Math.min(4,1+Math.round(q.worn)):Math.min(9,3+Math.round(q.worn*2));k--;){
+  for(let k=!hit.o?1:q.shard?Math.min(4,1+Math.round(q.worn)):Math.min(9,3+Math.round(q.worn*2));k--;){
    const t=(rnd()-.5)*2.6,f=hit.close*(.15+.5*rnd()),nx=hit.n.x*Math.cos(t)-hit.n.y*Math.sin(t),ny=hit.n.x*Math.sin(t)+hit.n.y*Math.cos(t);
    api.chips.push({x:hit.at.x*UNIT,y:hit.at.y*UNIT,vx:nx*f*UNIT,vy:ny*f*UNIT,r:.7+1.1*rnd(),t:api.time})
   }
-  w.destroyBody(b);api.broken.push(q);api.onbreak?.(q)
+  w.destroyBody(b);moving--;api.broken.push(q);api.onbreak?.(q)
  };
- const api={world:w,edge,most:opt.most||ORDINARY,parts,slab,time:0,left:0,knocked:[],chips:[],broken:[],
+ const api={world:w,wake,edge,most:opt.most||ORDINARY,total:opt.total||2000,owed:0,age:0,parts,slab,time:0,left:0,knocked:[],chips:[],broken:[],
   pose(q){const p=q.b.getPosition();return {x:p.x*UNIT,y:p.y*UNIT,rot:q.b.getAngle()}},
   moved(q){const p=api.pose(q);return Math.hypot(p.x-q.home.x,p.y-q.home.y)+Math.abs(p.rot)*q.s.w/2},
   step(dt){
@@ -346,10 +369,24 @@ function world(P,plan,opt={}){
     if(opt.breaks)for(const q of parts)if(q.loose&&!q.gone){const u=q.b.getLinearVelocity();q.vx=u.x;q.vy=u.y;q.va=q.b.getAngularVelocity()}
     if(w.getBodyCount()>300)w.step(h,6,3);else w.step(h,8,4);api.left-=h;api.time+=h;
     if(blows.size){for(const [q,hit] of blows)if(q.worn>=1)split(q,hit);blows.clear()}
+    if(struck.size){for(const q of struck)if(!q.gone)wake(q);struck.clear()}
+    if(opt.breaks){
+     for(const q of parts)if(q.front&&!q.gone&&!q.set&&!q.whole){
+      const still=q.b.getLinearVelocity().lengthSquared()<.0036&&Math.abs(q.b.getAngularVelocity())<.25;
+      q.calm=still?(q.calm||0)+h:0;if(q.calm>.3&&q.b.getContactList())settle(q)
+     }
+     const spare=opt.ages&&api.time>1.2&&moving<api.most*.7;if(spare)api.age=Math.min(1,api.age+h/2);
+     const due=api.age?owing():[];api.owed=due.length;
+     if(due.length&&spare){
+      const q=due.reduce((a,b)=>b.mass>a.mass?b:a),c=q.scar||{x:0,y:0},p=q.b.getWorldPoint(new P.Vec2(c.x,c.y));
+      split(q,{at:{x:p.x,y:p.y},n:{x:0,y:1},J:0,o:null,close:1})
+     }
+    }
     api.after?.()
    }
   },
-  still(){return parts.every(q=>!q.loose||q.gone||!q.b.isAwake())}
+  moving:()=>moving,
+  still(){return !(api.owed&&w.getBodyCount()<api.total)&&parts.every(q=>!q.loose||q.gone||q.set||!q.b.isAwake())}
  };
  return api
 }
@@ -360,7 +397,7 @@ function world(P,plan,opt={}){
 function collapse(P,plan,standing,pulled,below,opt={}){
  const fallen=new Set(falls(below,standing,pulled)),up=new Set(standing),patience=opt.patience??.4;
  const gone=new Set(plan.slabs.map(s=>s.id).filter(v=>!up.has(v)));
- const sim=world(P,plan,{gone,wall:opt.wall,most:opt.most,breaks:opt.breaks!==false,seed:pulled+1,loose:(s,kind)=>fallen.has(kind==='slab'?s.id:s.user)});
+ const sim=world(P,plan,{gone,wall:opt.wall,most:opt.most,total:opt.total,breaks:opt.breaks!==false,ages:true,seed:pulled+1,loose:(s,kind)=>fallen.has(kind==='slab'?s.id:s.user)});
  const block=sim.slab.get(pulled);block.own=block.whole=true;
  const lost=new Map(),legs=new Map();
  for(const q of sim.parts)if(q.kind==='post'&&q.loose){if(!legs.has(q.s.user))legs.set(q.s.user,[]);legs.get(q.s.user).push(q)}
@@ -424,6 +461,7 @@ function collapse(P,plan,standing,pulled,below,opt={}){
  };
  const kick=({l,side})=>{
   if(l.gone)return;
+  if(l.set)sim.wake(l);
   for(let f=l.b.getFixtureList();f;f=f.getNext())f.setFriction(.02);
   for(let k=l.b.getContactList();k;k=k.next)k.contact.setFriction(.02);
   l.b.setAwake(true);l.b.setLinearVelocity(new P.Vec2(side*4,.4));l.b.setAngularVelocity(-side*3)
@@ -436,14 +474,14 @@ function collapse(P,plan,standing,pulled,below,opt={}){
 // `serve` runs the collapse behind it, in tower-worker.js or in the page, and answers
 // each message with what is new: pieces, chips, and where everything is.
 function film(plan,standing,pulled,fallen){
- const up=new Set(standing),parts=[],f={plan,parts,chips:[],fallen,pulled,reel:[],now:null,time:0,out:false,rest:false,bodies:0,cost:0};
+ const up=new Set(standing),parts=[],f={plan,parts,chips:[],fallen,pulled,reel:[],now:null,time:0,out:false,rest:false,owed:0,bodies:0,moving:0,cost:0};
  for(const s of plan.slabs)if(up.has(s.id))parts.push({kind:'slab',s,loose:fallen.has(s.id),own:s.id===pulled});
  for(const s of plan.posts)if(up.has(s.user))parts.push({kind:'post',s,loose:fallen.has(s.user)});
  f.now={time:0,at:Float32Array.from(parts.flatMap(q=>q.loose?[q.s.x,q.s.y,0]:[NaN,NaN,NaN]))};f.reel.push(f.now);
  f.take=m=>{
   for(const q of m.born)parts.push({...q,s:q.kind==='slab'?plan.slabs[q.s]:plan.posts[q.s],loose:true,shard:true});
   f.chips.push(...m.chips);f.now={time:m.time,at:m.at};
-  f.time=m.time;f.out=m.out;f.rest=m.rest;f.bodies=m.bodies;f.cost=m.cost;f.fresh=true;
+  f.time=m.time;f.out=m.out;f.rest=m.rest;f.owed=m.owed;f.bodies=m.bodies;f.moving=m.moving;f.cost=m.cost;f.fresh=true;
   // Sixty pictures a second are enough to play it backwards.
   if(m.time-f.reel[f.reel.length-1].time>=1/60-1e-4&&f.reel.length<600)f.reel.push(f.now)
  };
@@ -468,7 +506,7 @@ function serve(P,send){
   sim.parts.forEach((q,k)=>{if(q.loose&&!q.gone){const p=sim.pose(q);at[3*k]=p.x;at[3*k+1]=p.y;at[3*k+2]=p.rot}});
   const born=sim.parts.slice(on.parts).map(q=>({kind:q.kind,s:place.get(q.s),own:!!q.own,poly:q.poly,mid:q.mid})),chips=sim.chips.slice(on.chips);
   on.parts=sim.parts.length;on.chips=sim.chips.length;
-  send({id:on.id,born,chips,at,time:sim.time,out:sim.out,rest:sim.still(),bodies:sim.world.getBodyCount(),cost})
+  send({id:on.id,born,chips,at,time:sim.time,out:sim.out,rest:sim.still(),bodies:sim.world.getBodyCount(),moving:sim.moving(),owed:sim.owed&&sim.world.getBodyCount()<sim.total?sim.owed:0,cost})
  };
  return m=>{
   if(m.act==='pull'){
@@ -476,7 +514,7 @@ function serve(P,send){
    m.plan.slabs.forEach((s,k)=>place.set(s,k));m.plan.posts.forEach((s,k)=>place.set(s,k));
    on={id:m.id,sim,place,parts:sim.parts.length,chips:0}
   }else if(on?.id!==m.id)return;
-  else if(m.act==='step'){const t=clock();on.sim.most=m.most;if(m.tug)on.sim.drag(m.tug.x,m.tug.y);on.sim.step(m.dt);report(clock()-t)}
+  else if(m.act==='step'){const t=clock();on.sim.most=m.most;on.sim.total=m.total;if(m.tug)on.sim.drag(m.tug.x,m.tug.y);on.sim.step(m.dt);report(clock()-t)}
   else if(m.act==='release')on.sim.release();
   else if(m.act==='end')on=null
  }
