@@ -323,6 +323,41 @@ test('with reduced motion a pull is immediate', () => {
   p.key('u'); assert.equal(p.view.standing.length, p.view.shown.length);
 });
 
+test('with reduced motion a block dragged clear is pulled at once, and a short drag does nothing', () => {
+  const p = page(1100, { still: true }), { view, tower } = p;
+  tower.show();
+  const at = p.where(idx.get(presets[0].pull)), n = view.shown.length, to = dx => ({ clientX: at.clientX + dx, clientY: at.clientY });
+  const drag = (dx, end) => { p.send('pointerdown', at); p.send('pointermove', to(dx / 2)); p.send('pointermove', to(dx)); p.send(end, to(dx)); };
+  drag(12, 'pointerup'); assert.equal(view.standing.length, n);
+  drag(100, 'pointercancel'); assert.equal(view.standing.length, n);
+  drag(100, 'pointerup');
+  assert.equal(view.sim, null); assert.equal(view.past.length, 1);
+  assert.equal(view.standing.length, n - goes(presets[0]));
+});
+
+test('only the results shown have numbers, however narrow the page', () => {
+  const p = page(320), { view, tower } = p;
+  for (const t of [presets[0], presets[3]]) {
+    tower.open(t.tops[0]); tower.show();
+    assert.ok(view.shown.length < t.shown.length, 'some are left out');
+    assert.deepEqual([...view.no.keys()].sort((a, b) => a - b), [...view.shown].sort((a, b) => a - b), t.title);
+    for (const i of view.shown) for (const m of tower.note(i).match(/\d+/g) || []) assert.ok(+m <= view.shown.length || /more/.test(tower.note(i)));
+  }
+});
+
+test('drawing the controls again keeps the keyboard where it was', () => {
+  const p = page(1100, { still: true }), { tower, context } = p, dock = p.element('towerdock'), seen = [];
+  const control = (act, disabled) => ({ tagName: 'BUTTON', dataset: { tower: act }, disabled, getAttribute: () => null, focus() { seen.push(act); } });
+  let now = [];
+  tower.show();
+  dock.contains = q => now.includes(q); dock.querySelectorAll = () => now;
+  p.element('towercanvas').focus = () => seen.push('tower');
+  const press = (act, after) => { context.document.activeElement = control(act, false); let first = true;
+    dock.contains = () => first && !(first = false); now = [control('pull', true), control('undo', after)]; tower.select(-1); };
+  press('undo', false); assert.deepEqual(seen, ['undo']);
+  press('undo', true); assert.deepEqual(seen, ['undo', 'tower'], 'a button that is off hands over to the tower');
+});
+
 test('a tower keeps its state when the reader leaves and comes back, and any result can be a root', () => {
   const p = page(), { tower, view, context } = p;
   tower.show(); tower.pull(idx.get(presets[0].pull)); p.frames(20);

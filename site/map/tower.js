@@ -36,7 +36,7 @@ const TOWERS=[
   names:{"PhyslibStatisticalMechanics.IsDiscrete.mathematicalPartitionFunction_eq":"Sum over states","PhyslibStatisticalMechanics.IsDiscrete.partitionFunction_eq":"Partition function with h","PhyslibStatisticalMechanics.IsDiscrete.probability_eq_gibbs":"Boltzmann’s weights","PhyslibStatisticalMechanics.partitionSum":"Z","PhyslibStatisticalMechanics.gibbs":"Gibbs weights","PhyslibStatisticalMechanics.negMulLog_le":"A bound on −q log q","PhyslibStatisticalMechanics.summable_entropy":"The entropy is finite","PhyslibStatisticalMechanics.entropy_le_mean_add_log":"Gibbs’ inequality","PhyslibStatisticalMechanics.eq_gibbs_of_mean_add_log_le":"When it is an equality","PhyslibStatisticalMechanics.PhotonMode.minimum":"Light at a temperature","PhyslibStatisticalMechanics.IsDiscrete.freeEnergy_probability":"⟨E⟩ − TS = −kT log Z","PhyslibStatisticalMechanics.IsDiscrete.helmholtzFreeEnergy_le":"Lowest free energy","PhyslibStatisticalMechanics.IsDiscrete.eq_probability_of_freeEnergy_le":"No other is as low"}}
 ];
 const tower=(()=>{
-const C=towerCore,HEADROOM=34,GROUND=26,PALE='#f1f4f9',INK='#455469',FONT='"Times New Roman",Times,serif';
+const C=towerCore,HEADROOM=34,GROUND=26,CLEAR=30,PALE='#f1f4f9',INK='#455469',FONT='"Times New Roman",Times,serif';
 const v={
  root:'',missing:'',preset:null,tops:[],shown:[],standing:[],past:[],plan:null,uses:null,no:new Map(),
  target:-1,hover:-1,z:1,zoom:1,panX:0,w:0,h:0,sim:null,film:null,back:null,fade:0,raf:0,down:null,drawn:false
@@ -97,7 +97,8 @@ function measure(i){
  return Math.max(small?84:104,Math.ceil(Math.max(a,b)))
 }
 function place(){
- // Numbers are part of the labels, so guess them in list order first.
+ // Numbers are part of the labels, so guess them in list order first. A result left out has none.
+ v.no.clear();
  v.shown.forEach((i,k)=>v.no.set(i,k+1));
  const width=Math.max(320,(v.w||900)-36);
  v.plan=C.layout(v.shown,v.uses.edges,{width,label:measure,taller:narrow()?4:2});v.fitted=v.w;
@@ -127,12 +128,14 @@ function load(){
   s.onload=()=>yes(engine=planck);s.onerror=()=>{engine=null;no(Error('planck.min.js'))};document.head.append(s)
  }))
 }
+// Nothing falls on screen if the reader asked for less motion, or the physics did not load.
+const still=()=>calm()||typeof planck==='undefined';
 const canPull=(i=v.target)=>i>=0&&v.standing.includes(i)&&!v.back&&!(v.sim&&!v.sim.out);
 function pull(i,grip=null){
  if(!canPull(i))return false;
  settle();
  v.target=i;
- if(calm()||typeof planck==='undefined'){commit(i);v.past[v.past.length-1].film=null;refresh();return true}
+ if(still()){commit(i);v.past[v.past.length-1].film=null;refresh();return true}
  const s=v.plan.slabs.find(q=>q.id===i),side=s.x<0?-1:1,edge=v.w/2/v.z-4;
  v.sim=C.collapse(planck,v.plan,v.standing,i,v.uses.below,{wall:Math.max(edge,v.plan.width/2+20),grip,auto:grip?0:side,most:narrow()?220:320});
  v.sim.reel=[];v.fade=0;v.film=v.sim;
@@ -374,7 +377,16 @@ el('towerdock').addEventListener('click',click);
  document.fonts?.ready?.then(()=>paint())
 }
 const button=(act,label,off=false)=>`<button type="button" data-tower="${act}" ${off?'disabled':''}>${label}</button>`;
-function list(){
+// Drawing the controls again must not lose the reader's place on the keyboard.
+function keep(draw){
+ const was=document.activeElement,box=['towerpick','towerdock'].map(el).find(b=>was&&b.contains?.(was));
+ draw();
+ if(!box||box.contains(was))return;
+ const same=[...box.querySelectorAll('button,a,select')].find(q=>q.tagName===was.tagName&&q.dataset.tower===was.dataset.tower&&q.getAttribute('href')===was.getAttribute('href'));
+ (same&&!same.disabled?same:canvas).focus({preventScroll:true})
+}
+const list=()=>keep(drawList),rows=()=>keep(drawRows);
+function drawList(){
  const p=v.preset;
  const known=TOWERS.map((t,k)=>[t,k]).filter(([t])=>byName(t.tops[0])>=0),find='<button type="button" class="textlink" data-tower="find">any other result</button>';
  // On a phone the list would push the tower off the screen, so it becomes a menu.
@@ -386,7 +398,7 @@ function list(){
  <div class="wide"><table class="towertable"><thead><tr><th class="num">No.</th><th>Result</th><th class="kind">Kind</th><th>Uses</th><th class="num">Falls with it</th></tr></thead><tbody></tbody></table></div>`;
  rows();line()
 }
-function rows(){
+function drawRows(){
  const body=el('towerdock').querySelector('tbody');if(!body)return;
  const up=new Set(v.standing);
  body.innerHTML=v.shown.map(i=>{
@@ -452,7 +464,7 @@ function move(e){
   if(d.tug){const q=world(p);v.sim?.drag(q.x,q.y);return}
   if(Math.hypot(p.x-d.p.x,p.y-d.p.y)<6)return;
   d.moved=true;
-  if(d.i>=0&&!calm()&&typeof planck!=='undefined'){
+  if(d.i>=0&&!still()){
    const q=world(d.p);if(pull(d.i,q)){d.tug=true;v.down=d;const t=world(p);v.sim.drag(t.x,t.y);canvas.style.cursor='grabbing'}
   }else if(d.i<0&&v.zoom>1){v.panX=d.panX+p.x-d.p.x;resize()}
   return
@@ -469,7 +481,11 @@ function lift(){
   if(v.sim&&!v.sim.out){v.back={film:v.sim,at:Math.max(0,v.sim.reel.length-1)};v.sim=null;run()}
   return
  }
- if(d.moved)return;
+ if(d.moved){
+  // With no motion the block doesn't follow the pointer, but dragging it clear still pulls it.
+  if(d.i>=0&&still()&&Math.hypot(d.at.x-d.p.x,d.at.y-d.p.y)>=CLEAR)pull(d.i);
+  return
+ }
  if(d.i<0){v.target=-1;refresh();return}
  if(d.touch&&v.target!==d.i){v.last='';v.target=d.i;refresh();return}
  pull(d.i)
