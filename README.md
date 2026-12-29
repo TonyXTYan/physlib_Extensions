@@ -26,7 +26,17 @@ implies the use, and dashed where the use passes through results that are not sh
 come from Box2D, through [planck.js](https://github.com/piqnt/planck.js) 1.4.2 (MIT licence, kept in
 `vendor/planck.min.js`), which loads only when the Tower is opened. Falling pieces break when a blow
 brings them more energy per unit of mass than `TOUGH * SIZE / d`, so larger pieces are weaker, and the
-break keeps mass and momentum. Pieces can break again, down to about 9 px, and sooner where a blow cracked them. `TOUGH` is a chosen number, not a measured one. The towers offered first are the
+break keeps mass and momentum. Pieces can break again, and sooner where a blow cracked them.
+
+The physics runs in `tower-worker.js`, a thread of its own, and in the page where a browser has no workers. The page
+only draws the latest positions it was sent. Each piece is drawn once and then only moved, and what stands still is
+drawn once per collapse. How finely the stone splits follows the
+computer: `limit` in `tower.js` sets how many pieces may move at once, by what it can manage without its pictures
+coming late. The worker times a small heap of blocks when it starts, and every collapse corrects that. Rubble at rest is
+set in place and costs nothing until something strikes it or what it lies on gives way. While there is time to spare,
+cracked pieces go on coming apart, as cracked stone does under load, up to 3,000 pieces.
+
+`TOUGH`, and the pace of that later cracking, are chosen numbers, not measured ones. The towers offered first are the
 list `TOWERS` at the top of `tower.js`, picked to be
 tall and to have several separate routes from the top to the ground; check their Lean names when the snapshot changes.
 
