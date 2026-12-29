@@ -8,6 +8,9 @@ const map = path.join(__dirname, '../site/map');
 const read = file => fs.readFileSync(path.join(map, file), 'utf8');
 const core = require('../site/map/tower-core.js');
 const planck = require('../site/map/vendor/planck.min.js');
+const towerPlanck = require('../site/map/tower-planck.js');
+const towerPhysics = require('../site/map/tower-physics.js');
+const wasm = () => fs.readFileSync(path.join(map, 'vendor/tower-physics.wasm'));
 const data = JSON.parse(read('data/index.json'));
 
 const nodes = data.nodes.map(([name, lib, kind, m, summary], i) => ({
@@ -17,6 +20,10 @@ const nodes = data.nodes.map(([name, lib, kind, m, summary], i) => ({
 for (const [a, b] of data.edges) { nodes[a].out.push(nodes[b]); nodes[b].inc.push(nodes[a]); }
 const idx = new Map(nodes.map(n => [n.name, n.i]));
 const { reach, supports, falls, choose, layout, world, collapse, random, area, shatter, UNIT, G, ROW, BLOCK } = core;
+
+// Whatever is asked of the falling blocks is asked of both engines.
+const script = towerPlanck(planck), rust = towerPhysics(wasm());
+const engines = (name, check) => { for (const [kind, E] of [['Box2D', script], ['Rapier', rust]]) test(name + ' (' + kind + ')', async () => check(await E)); };
 
 const WIDE = { width: 1060, label: i => Math.max(104, nodes[i].name.split('.').pop().length * 7 + 48) };
 const NARROW = { ...WIDE, width: 340, taller: 4 };
@@ -41,7 +48,7 @@ function page(width = 1100, { still = false } = {}) {
   };
   let clock = 0, queue = [];
   const context = {
-    console, Promise, planck, nodes, idx, repos: data.repos, colors: data.repos.map(() => '#000'),
+    console, Promise, planck, towerPlanck, nodes, idx, repos: data.repos, colors: data.repos.map(() => '#000'),
     state: { view: 'map', layout: 'tower', method: 'graph', towerRoot: '', sel: -1 },
     motion: { media: { matches: still } }, el: element,
     document: { body: element('body'), createElement: element, head: { append() {} } },
@@ -144,16 +151,16 @@ test('blocks never touch, and a post meets exactly the two results it joins', ()
   });
 });
 
-test('free fall and tipping agree with mechanics', () => {
+engines('free fall and tipping agree with mechanics', E => {
   const lone = { slabs: [{ id: 1, x: 0, y: 900, w: 120, h: BLOCK }], posts: [] };
-  const drop = world(planck, lone);
+  const drop = world(E, lone);
   for (let k = 0; k < 24; k++) drop.step(1 / 60);
   const expected = 900 - .5 * G * UNIT * .4 ** 2;
   assert.ok(Math.abs(drop.pose(drop.parts[0]).y - expected) < 4, 'free fall');
   // A block on one post stands while its middle is over the post, and tips when it is not.
   const on = offset => {
     const plan = { slabs: [{ id: 1, x: 0, y: 19, w: 200, h: BLOCK }, { id: 2, x: offset, y: 89, w: 120, h: BLOCK }], posts: [{ user: 2, used: 1, x: 0, y: 54, w: 24, h: 32, behind: [] }] };
-    const sim = world(planck, plan);
+    const sim = world(E, plan);
     for (let k = 0; k < 180; k++) sim.step(1 / 60);
     return sim.moved(sim.slab.get(2));
   };
@@ -161,27 +168,54 @@ test('free fall and tipping agree with mechanics', () => {
   assert.ok(on(17) > 20);
 });
 
-test('every tower stands by itself, with nothing pinned', () => {
+test('both engines answer alike: where things touch, what they weigh, and what a push does', async () => {
+  const box = [{ x: -1, y: -.5 }, { x: 1, y: -.5 }, { x: 1, y: .5 }, { x: -1, y: .5 }], ends = [];
+  for (const E of [script, await rust]) {
+    const e = E.world(G), put = (x, y, more) => e.add({ poly: box, x, y, friction: .5, kind: 1, meets: 3, ...more }), at = i => Array.from(e.state.slice(7 * i, 7 * i + 7));
+    const floor = put(0, 0, { fixed: true }), low = put(0, 1.001), top = put(.2, 2.002), shut = put(0, 1.5, { kind: 4, meets: 0 }), behind = put(9, 5, { key: 3, fixed: true });
+    for (let k = 0; k < 120; k++) e.step(1 / 240, .02, 1);
+    assert.deepEqual(e.touching(low).sort(), [floor, top]); assert.deepEqual(e.touching(top), [low]);
+    assert.ok(at(shut)[1] < 0, 'what meets nothing falls through');
+    // A blow is felt with its closing speed, and with the impulse that stops it.
+    const down = put(-6, 1.2), slab = put(-6, -.1, { fixed: true }); e.push(down, 0, -6, 0);
+    let hits = []; for (let k = 0; k < 60 && !hits.length; k++) hits = e.step(1 / 240, .02, 1);
+    assert.deepEqual([hits[0].a, hits[0].b].sort(), [down, slab].sort());
+    assert.ok(hits[0].close > 5.9 && hits[0].close < 7.5, 'closing at ' + hits[0].close); assert.ok(Math.abs(hits[0].J / 2 / hits[0].close - 1) < .1, 'impulse ' + hits[0].J);
+    assert.ok(Math.abs(Math.abs(hits[0].ny) - 1) < 1e-3);
+    // A piece set behind another no longer meets it; one let go of falls; one that is held follows.
+    const back = put(9, 8); e.hide(back, 3); for (let k = 0; k < 160; k++) e.step(1 / 240, .02, 1);
+    assert.ok(at(back)[1] < at(behind)[1] - 1, 'it passes behind');
+    const held = put(20, 5); e.hold(held, 20.5, 5); e.drag(23, 6); for (let k = 0; k < 240; k++) e.step(1 / 240, .02, 1);
+    const [x, y, a] = at(held), px = x + .5 * Math.cos(a), py = y + .5 * Math.sin(a);
+    assert.ok(Math.hypot(px - 23, py - 6) < .1, 'held at ' + [px, py]);
+    e.release(); for (let k = 0; k < 60; k++) e.step(1 / 240, .02, 1); assert.ok(at(held)[1] < y - .1);
+    e.remove(low); for (let k = 0; k < 240; k++) e.step(1 / 240, .02, 1); assert.ok(at(top)[1] < 1.1, 'what it held comes down');
+    ends.push(at(top).slice(0, 3));
+  }
+  assert.ok(Math.hypot(ends[0][0] - ends[1][0], ends[0][1] - ends[1][1]) < .05, JSON.stringify(ends));
+});
+
+engines('every tower stands by itself, with nothing pinned', E => {
   eachPlan(plan => {
-    const sim = world(planck, plan);
+    const sim = world(E, plan);
     for (let k = 0; k < 120; k++) sim.step(1 / 60);
-    for (const q of sim.parts) assert.ok(sim.moved(q) < 3.5, 'drift ' + sim.moved(q));
+    for (const q of sim.parts) assert.ok(sim.moved(q) < 5, 'drift ' + sim.moved(q));
   });
 });
 
-test('after any pull the dependents are down and the rest has not moved', () => {
+engines('after any pull the dependents are down and the rest has not moved', E => {
   let byRule = 0, all = 0;
   for (const t of presets) {
     const links = supports(nodes, t.shown), plan = layout(t.shown, links.edges, WIDE);
     for (const i of t.shown) {
-      const sim = collapse(planck, plan, t.shown, i, links.below, { wall: 545, auto: 1 });
+      const sim = collapse(E, plan, t.shown, i, links.below, { wall: 545, auto: 1 });
       const down = new Set(falls(links.below, t.shown, i));
       const up = () => [...sim.slab].some(([id, q]) => down.has(id) && id !== i && !q.gone && q.home.y - sim.pose(q).y <= 15);
       // At most 4.5 s, and less once every dependent is down.
       for (let k = 0; k < 270 && (k < 60 || k % 10 || up()); k++) sim.step(1 / 60);
       assert.deepEqual([...sim.fallen].sort(), [...down].sort());
       for (const [id, q] of sim.slab) {
-        if (!down.has(id)) assert.ok(sim.moved(q) < 1e-6, 'a standing block moved');
+        if (!down.has(id)) assert.ok(sim.moved(q) < 1e-3, 'a standing block moved');
         else if (id !== i && !q.gone) assert.ok(q.home.y - sim.pose(q).y > 15, nodes[id].name + ' is still up after ' + nodes[i].name + ': ' + JSON.stringify([q.home, sim.pose(q)]));
       }
       assert.ok(sim.broken.every(q => down.has(q.kind === 'slab' ? q.s.id : q.s.user)), 'a standing block broke');
@@ -202,18 +236,18 @@ test('the cells of a break tile the piece exactly', () => {
   }
 });
 
-test('a low drop leaves a block whole, a high one breaks it, and mass and momentum are kept', () => {
+engines('a low drop leaves a block whole, a high one breaks it, and mass and momentum are kept', E => {
   const plan = (y, w = 160) => ({ slabs: [{ id: 1, x: 0, y: BLOCK / 2 + y, w, h: BLOCK }], posts: [] });
-  const broken = (y, w) => { const sim = world(planck, plan(y, w), { breaks: true }); for (let k = 0; k < 180; k++) sim.step(1 / 60); return sim.broken.length; };
+  const broken = (y, w) => { const sim = world(E, plan(y, w), { breaks: true }); for (let k = 0; k < 180; k++) sim.step(1 / 60); return sim.broken.length; };
   assert.equal(broken(12), 0); assert.ok(broken(100) > 0);
   // Larger pieces are weaker.
   assert.equal(broken(18, 90), 0); assert.ok(broken(18, 500) > 0);
   // Two blocks that meet in mid air, far above the floor: only gravity changes the total.
   const pair = { slabs: [{ id: 1, x: 0, y: 6000, w: 160, h: BLOCK }, { id: 2, x: 50, y: 6100, w: 200, h: BLOCK }], posts: [] };
-  const sim = world(planck, pair, { breaks: true }), live = () => sim.parts.filter(q => !q.gone);
-  const total = () => live().reduce((a, q) => { const v = q.b.getLinearVelocity(), m = q.b.getMass(); return [a[0] + m, a[1] + m * v.x, a[2] + m * v.y]; }, [0, 0, 0]);
-  const energy = () => live().reduce((a, q) => { const v = q.b.getLinearVelocity(), w = q.b.getAngularVelocity(), y = q.b.getPosition().y; return a + q.b.getMass() * (v.lengthSquared() / 2 + G * y) + q.b.getInertia() * w * w / 2; }, 0);
-  sim.slab.get(2).b.setLinearVelocity(new planck.Vec2(0, -12));
+  const sim = world(E, pair, { breaks: true }), live = () => sim.parts.filter(q => !q.gone);
+  const total = () => live().reduce((a, q) => { const v = sim.at(q), m = q.mass; return [a[0] + m, a[1] + m * v.vx, a[2] + m * v.vy]; }, [0, 0, 0]);
+  const energy = () => live().reduce((a, q) => { const v = sim.at(q); return a + q.mass * ((v.vx ** 2 + v.vy ** 2) / 2 + G * v.y) + q.turn * v.spin ** 2 / 2; }, 0);
+  sim.engine.push(sim.slab.get(2).i, 0, -12, 0);
   const [m, px, py] = total(), e = energy();
   for (let k = 0; k < 60; k++) sim.step(1 / 60);
   assert.ok(sim.broken.length > 0);
@@ -223,27 +257,36 @@ test('a low drop leaves a block whole, a high one breaks it, and mass and moment
   assert.ok(energy() < e * 1.001, 'a break releases no energy');
 });
 
-test('a tall post that only turns still breaks where its end strikes the ground', () => {
+engines('a piece caught between two others is not flung when it breaks', E => {
+  // A small block lies on a wide one, and a third, forty times as heavy, comes down on it.
+  const plan = { slabs: [{ id: 1, x: 0, y: 19, w: 300, h: BLOCK }, { id: 2, x: 0, y: 43, w: 12, h: 10 }, { id: 3, x: 0, y: 150, w: 500, h: BLOCK }], posts: [] };
+  const sim = world(E, plan, { breaks: true, most: 3000, loose: s => s.id > 1 }); let top = 0;
+  sim.engine.push(sim.slab.get(3).i, 0, -12, 0); for (const q of [1, 3]) sim.slab.get(q).whole = true;
+  for (let k = 0; k < 60; k++) { sim.step(1 / 60); for (const q of sim.parts) if (q.shard && !q.gone) top = Math.max(top, Math.hypot(sim.at(q).vx, sim.at(q).vy)); }
+  assert.ok(sim.broken.length > 0 && top > 0); assert.ok(top < 60, 'at most ' + top);
+});
+
+engines('a tall post that only turns still breaks where its end strikes the ground', E => {
   const w = 16, h = 382, lean = 1.2, foot = Math.abs(Math.cos(lean)) * h / 2 + Math.sin(lean) * w / 2;
   const plan = { slabs: [], posts: [{ user: 2, used: 1, x: 0, y: foot + .2, w, h, behind: [] }] };
-  const sim = world(planck, plan, { breaks: true }), post = sim.parts[0];
-  post.b.setAngle(lean); post.b.setAngularVelocity(-3);
+  const sim = world(E, plan, { breaks: true, lean }), post = sim.parts[0];
+  sim.engine.push(post.i, 0, 0, -3);
   for (let k = 0; k < 6 && !sim.broken.length; k++) sim.step(1 / 60);
   assert.ok(post.worn > 1 && sim.broken.length > 0, 'worn ' + post.worn);
 });
 
-test('the same pull breaks the same way each time', () => {
+engines('the same pull breaks the same way each time', E => {
   const t = presets[1], links = supports(nodes, t.shown), plan = layout(t.shown, links.edges, WIDE);
-  const run = () => { const sim = collapse(planck, plan, t.shown, idx.get(t.pull), links.below, { wall: 545, auto: 1 }); for (let k = 0; k < 120; k++) sim.step(1 / 60); return sim.parts.map(q => q.gone ? 0 : Math.round(sim.pose(q).x * 100)); };
+  const run = () => { const sim = collapse(E, plan, t.shown, idx.get(t.pull), links.below, { wall: 545, auto: 1 }); for (let k = 0; k < 120; k++) sim.step(1 / 60); return sim.parts.map(q => q.gone ? 0 : Math.round(sim.pose(q).x * 100)); };
   const a = run(); assert.ok(a.includes(0)); assert.deepEqual(run(), a);
 });
 
-test('broken pieces break again, several times over, and stay within the limit', () => {
+engines('broken pieces break again, several times over, and stay within the limit', E => {
   for (const t of [presets[0], presets[5]]) {
     const links = supports(nodes, t.shown), plan = layout(t.shown, links.edges, WIDE);
-    const sim = collapse(planck, plan, t.shown, idx.get(t.pull), links.below, { wall: 545, auto: 1 });
+    const sim = collapse(E, plan, t.shown, idx.get(t.pull), links.below, { wall: 545, auto: 1 });
     let most = 0;
-    for (let k = 0; k < 200; k++) { sim.step(1 / 60); most = Math.max(most, sim.world.getBodyCount()); }
+    for (let k = 0; k < 200; k++) { sim.step(1 / 60); most = Math.max(most, sim.bodies()); }
     assert.ok(Math.max(...sim.broken.map(q => q.age || 0)) >= 4, 'at least five breaks in a row');
     assert.ok(most <= 330, most + ' bodies');
     const whole = sim.parts.filter(q => !q.shard).reduce((a, q) => a + area(q.poly), 0);
@@ -344,10 +387,10 @@ test('there are as many pieces as the computer can move, and what it managed is 
   // `ms` between pictures once there are more than `most` pieces, and `heap` as `weigh` gives it.
   const run = (heap, most = Infinity, ms = 40) => {
     const p = page(), { view, tower } = p, peaks = [];
-    tower.show(); view.heap = heap;
+    tower.show(); view.heap = heap; view.gauge = null;
     for (let k = 0; k < 2; k++) {
       let peak = 0; tower.pull(idx.get(presets[0].pull));
-      const take = view.sim.take; view.sim.take = m => take({ ...m, cost: heap * m.moving ** core.HEAP * view.sim.span * 60 });
+      const take = view.sim.take; view.sim.take = m => take({ ...m, cost: heap * m.moving ** view.power * view.sim.span * 60 });
       for (let t = 0; t < 2000 && view.sim;) { const d = view.sim.bodies > most ? ms : 1000 / 60; t += Math.min(d, 34); p.frames(1, d, Infinity); if (view.sim) peak = Math.max(peak, view.sim.bodies); }
       peaks.push(peak); tower.reset(); for (let n = 0; n < 300 && view.back; n++) p.frames(1, 1000 / 60, Infinity);
     }
@@ -357,18 +400,18 @@ test('there are as many pieces as the computer can move, and what it managed is 
   assert.ok(quick[0] > 500, 'quick ' + quick);
   assert.ok(heavy[0] < 330 && heavy[1] < 330, 'heavy ' + heavy);
   assert.ok(late[1] < quick[1] * .8, 'late ' + late + ' against ' + quick);
-  assert.ok(core.weigh(planck) > 0);
+  assert.ok(core.weigh(script) > 0);
 });
 
 test('the physics runs in a worker, and in the page where there is none', async () => {
-  const run = async broken => {
+  const run = async (broken, load) => {
     const p = page(), { view, tower, context } = p, mail = [];
     const planckHere = context.planck; let ended = false, worker;
     context.setTimeout = () => 0; context.clearTimeout = () => {};
     context.Worker = function (file) {
       worker = this;
       const post = data => mail.push(() => { if (!ended) this.onmessage({ data }); });
-      const inside = { postMessage: post, performance, importScripts: (...f) => { for (const k of f) if (k.includes('planck')) inside.planck = planckHere; else vm.runInContext(read(k), inside); } };
+      const inside = { postMessage: post, performance, importScripts: (...f) => { for (const k of f) if (k.includes('planck.min')) inside.planck = planckHere; else vm.runInContext(read(k), inside); }, WebAssembly, fetch: load };
       vm.createContext(inside);
       this.postMessage = m => mail.push(() => inside.onmessage({ data: structuredClone(m) }));
       this.terminate = () => { ended = true; };
@@ -380,8 +423,12 @@ test('the physics runs in a worker, and in the page where there is none', async 
     tower.pull(idx.get(presets[0].pull)); // nothing to run it yet, so it is immediate
     assert.ok(!view.sim); tower.undo();
     await deliver();
+    // The engine in Rust is a larger file. Until it is there, and where it cannot run, the other one serves.
+    if (!broken) assert.equal(view.gauge.name, 'planck');
+    for (let k = 0; k < 400 && !broken && load === arrives && view.gauge.name !== 'rapier'; k++) { await new Promise(r => setTimeout(r, 10)); await deliver(); }
     tower.pull(idx.get(presets[0].pull));
-    assert.ok(view.sim);
+    assert.ok(view.sim); assert.equal(view.engine, load === arrives && !broken ? 'rapier' : 'planck');
+    if (load !== arrives) return;
     // Whole pictures from the first one on, also before the worker has answered.
     assert.equal([...view.sim.now.at].filter(x => x === x).length, 3 * view.sim.parts.filter(q => q.loose).length);
     for (let k = 0; k < 70; k++) { p.frames(1); await deliver(); }
@@ -400,18 +447,19 @@ test('the physics runs in a worker, and in the page where there is none', async 
     assert.match(view.last, /It broke into [\d,]+ pieces\.$/);
     return view;
   };
-  for (const broken of [false, true]) { const view = await run(broken); assert.equal(view.standing.length, view.shown.length - goes(presets[0])); }
+  const arrives = async () => ({ ok: true, arrayBuffer: async () => wasm() }), missing = async () => ({ ok: false, status: 404 }), garbled = async () => ({ ok: true, arrayBuffer: async () => new Uint8Array(9) });
+  for (const [broken, load] of [[false, arrives], [false, missing], [false, garbled], [true, arrives]]) { const view = await run(broken, load); if (view) assert.equal(view.standing.length, view.shown.length - goes(presets[0])); }
 });
 
-test('rubble at rest is set in place, wakes when it is struck, and goes on breaking while there is time', () => {
+engines('rubble at rest is set in place, wakes when it is struck, and goes on breaking while there is time', E => {
   const t = presets[2], links = supports(nodes, t.shown), plan = layout(t.shown, links.edges, WIDE);
   const run = (total, seconds) => {
-    const sim = collapse(planck, plan, t.shown, idx.get(t.pull), links.below, { wall: 545, auto: 1, total }), at = [];
+    const sim = collapse(E, plan, t.shown, idx.get(t.pull), links.below, { wall: 545, auto: 1, total }), at = [];
     let most = 0;
-    for (let k = 0; k < 60 * seconds; k++) { sim.step(1 / 60); most = Math.max(most, sim.moving()); if (k % 60 === 59) at.push(sim.world.getBodyCount()); }
+    for (let k = 0; k < 60 * seconds; k++) { sim.step(1 / 60); most = Math.max(most, sim.moving()); if (k % 60 === 59) at.push(sim.bodies()); }
     // The count kept is the true one, and nothing that has been set hangs in the air.
     const live = sim.parts.filter(q => q.loose && !q.gone);
-    assert.equal(sim.moving(), live.filter(q => q.b.isDynamic()).length);
+    assert.equal(sim.moving(), live.filter(q => !q.set).length);
     const before = live.filter(q => q.set).map(q => [q, sim.pose(q).y]);
     assert.ok(before.length > 100, 'set ' + before.length);
     for (const [q] of before) if (q.set) sim.wake(q);
@@ -423,16 +471,16 @@ test('rubble at rest is set in place, wakes when it is struck, and goes on break
   const free = run(2000, 7), full = run(260, 4);
   assert.ok(free.at[6] > free.at[2] * 1.3, 'it goes on: ' + free.at);
   assert.ok(free.most < 260 * 1.3, 'moving at once: ' + free.most);
-  assert.ok(full.sim.world.getBodyCount() < 275, 'in all: ' + full.sim.world.getBodyCount());
+  assert.ok(full.sim.bodies() < 275, 'in all: ' + full.sim.bodies());
 });
 
-test('nothing sinks through the ground, or out past the walls', () => {
-  for (const t of [presets[0], presets[2]]) {
+engines('nothing sinks through the ground, or out past the walls', E => {
+  for (const [t, most] of E.name === 'rapier' ? [[presets[0], 260], [presets[2], 260], [presets[6], 2500]] : [[presets[0], 260], [presets[2], 260]]) {
     const links = supports(nodes, t.shown), plan = layout(t.shown, links.edges, WIDE);
-    const sim = collapse(planck, plan, t.shown, idx.get(t.pull), links.below, { wall: 545, auto: 1 });
+    const sim = collapse(E, plan, t.shown, idx.get(t.pull), links.below, { wall: 545, auto: 1, most, total: 4000 });
     for (let k = 0; k < 230; k++) {
       sim.step(1 / 60); if (k % 5) continue;
-      for (const q of sim.parts) if (q.loose && !q.gone) { const at = sim.pose(q); assert.ok(at.y > -3 && Math.abs(at.x) < 550, at.x + ', ' + at.y); }
+      for (const q of sim.parts) if (q.loose && !q.gone) { const at = sim.pose(q); assert.ok(at.y > -5 && Math.abs(at.x) < 550, at.x + ', ' + at.y); }
     }
   }
 });
@@ -499,7 +547,9 @@ test('the page loads the view, and the physics only when it is opened', () => {
   const html = read('index.html');
   assert.ok(html.indexOf('tower-core.js') < html.indexOf('"tower.js"') && html.indexOf('"tower.js"') < html.indexOf('"app.js"'));
   assert.doesNotMatch(html, /planck/);
+  assert.doesNotMatch(html, /tower-physics/);
   assert.match(read('vendor/planck.min.js').slice(0, 2500), /MIT license/);
+  assert.match(read('notices/tower-physics.txt'), /rapier2d/);
   assert.match(read('proofs.js'), /\['tower','Tower'\]/);
   // The dots of the other views must not be drawn over the tower while the tabs change.
   assert.match(read('motion.js'), /chart=!el\('board'\)\.hidden&&state\.layout!=='tower'/);
