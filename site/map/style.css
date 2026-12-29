@@ -597,9 +597,10 @@ button.flow-end:enabled:hover { background:none; color:#0000ee; text-decoration:
 }
 
 /* The tower. Its table and caption are plain HTML, set like a figure in a paper. */
-#board.tower-mode #stage { height:auto; min-height:180px; margin:4px 0 0 }
+#board.tower-mode #stage { height:auto; min-height:100px; margin:4px 0 0 }
 #board.tower-mode :is(#graph,#overlay,#labels,#tip,#axis) { display:none }
 #towercanvas { position:relative; height:auto; touch-action:pan-y; user-select:none; -webkit-user-select:none }
+#towercanvas:focus-visible { outline:1px dotted #000; outline-offset:-2px }
 .towerlist,.towerwhy { margin:.35em 0; line-height:1.5 }
 .towerlist select { padding:3px 28px 3px 8px; margin:0 .2em; max-width:15em }
 .towerwhy { display:flex; flex-wrap:wrap; align-items:center; gap:.3em .7em }
