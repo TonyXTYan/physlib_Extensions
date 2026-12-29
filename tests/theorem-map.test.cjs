@@ -89,6 +89,11 @@ test('the landing page and explorer work below the project prefix', () => {
     assert.ok(landing.includes('https://github.com/' + lib.repo + '"'), lib.repo);
     assert.match(lib.rev, /^[a-f0-9]{40}$/);
   }
+  // Newer than the snapshot: on the landing page, not on the map yet.
+  for (const name of ['ClassicalMechanics', 'MathematicalPhysics']) {
+    assert.ok(landing.includes(`https://github.com/TonyXTYan/physlib_${name}"`), name);
+    assert.ok(landing.includes(`<td>physlib_${name}</td><td><code>Physlib${name}</code></td>`), name);
+  }
 });
 
 test('the map includes upstream traces, comparisons, audit source and notices', () => {
