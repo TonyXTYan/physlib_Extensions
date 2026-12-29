@@ -137,7 +137,14 @@ function pull(i,grip=null){
  v.sim=C.collapse(planck,v.plan,v.standing,i,v.uses.below,{wall:Math.max(edge,v.plan.width/2+20),grip,auto:grip?0:side});
  v.sim.reel=[];v.fade=0;v.film=v.sim;
  if(!grip)commit(i);
- refresh();run();return true
+ refresh();if(!grip)follow();run();return true
+}
+// A tall tower can reach below the fold, so bring its foot and the buttons into view.
+function follow(){
+ const box=el('stage').getBoundingClientRect?.(),tall=window.innerHeight;
+ if(!box||!tall||!window.scrollBy||document.body.classList.contains('expanded'))return;
+ const more=Math.min(box.top-8,box.bottom+96-tall);
+ if(more>8)window.scrollBy({top:more,behavior:'smooth'})
 }
 function commit(i){
  const fell=willFall(i);

@@ -334,3 +334,17 @@ test('the page loads the view, and the physics only when it is opened', () => {
   // The dots of the other views must not be drawn over the tower while the tabs change.
   assert.match(read('motion.js'), /chart=!el\('board'\)\.hidden&&state\.layout!=='tower'/);
 });
+
+test('a pull brings the foot of a tall tower into view, and a drag does not scroll', () => {
+  const p = page(), { tower, context } = p, moves = [];
+  tower.show();
+  const stage = context.el('stage');
+  stage.getBoundingClientRect = () => ({ left: 0, top: 400, bottom: 1300, right: 1100 });
+  context.window.innerHeight = 900; context.window.scrollBy = o => moves.push(o.top);
+  tower.pull(idx.get(presets[0].pull));
+  assert.deepEqual(moves, [392]);
+  p.key('r'); p.frames(400);
+  stage.getBoundingClientRect = () => ({ left: 0, top: 20, bottom: 700, right: 1100 });
+  tower.pull(idx.get(presets[0].pull));
+  assert.equal(moves.length, 1);
+});
