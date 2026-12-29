@@ -3,4 +3,4 @@
 importScripts('vendor/planck.min.js','tower-core.js');
 const hear=towerCore.serve(planck,m=>postMessage(m,[m.at.buffer]));
 onmessage=e=>hear(e.data);
-postMessage('ready');
+postMessage({ready:true,heap:towerCore.weigh(planck)});

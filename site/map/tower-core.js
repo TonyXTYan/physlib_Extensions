@@ -216,7 +216,7 @@ const UNIT=60,STONE=BLOCK/.3,G=9.81*STONE/UNIT,TICK=1/240,CROWD=110;
 // larger pieces hold larger flaws, so they are weaker (Griffith). TOUGH is chosen,
 // not derived: a block of ordinary size survives a flat drop of about `DROP` px.
 // A piece from close to a blow keeps some of its cracks (`CRACKED`), so it breaks again sooner.
-const DROP=22,SIZE=78,TOUGH=G*DROP/UNIT,SMALLEST=9,CRACKED=.6;
+const DROP=22,SIZE=78,TOUGH=G*DROP/UNIT,SMALLEST=9,CRACKED=.6,ORDINARY=260;
 const area=p=>p.reduce((a,q,k)=>{const r=p[(k+1)%p.length];return a+q.x*r.y-r.x*q.y},0)/2;
 function centre(p){
  let a=0,x=0,y=0;p.forEach((q,k)=>{const r=p[(k+1)%p.length],c=q.x*r.y-r.x*q.y;a+=c;x+=(q.x+r.x)*c;y+=(q.y+r.y)*c});
@@ -305,8 +305,8 @@ function world(P,plan,opt={}){
  const split=(q,hit)=>{
   const b=q.b,d=Math.sqrt(b.getMass())*UNIT;
   // Late in a big collapse the smaller pieces stop breaking first, so that every block still can.
-  const fine=Math.max(1,Math.sqrt(api.most/320));
-  if(d<SMALLEST/fine||w.getBodyCount()>(q.shard?api.most*.8:api.most))return;
+  const fine=Math.max(1,(api.most/ORDINARY)**.6);
+  if(d<SMALLEST/fine||w.getBodyCount()>api.most*(q.shard?.92:1.15))return;
   const l=b.getLocalPoint(new P.Vec2(hit.at.x,hit.at.y)),at={x:l.x*UNIT+q.mid.x,y:l.y*UNIT+q.mid.y};
   const xs=q.poly.map(p=>p.x),ys=q.poly.map(p=>p.y),W=Math.max(...xs)-Math.min(...xs),H=Math.max(...ys)-Math.min(...ys);
   const n=Math.max(2,Math.round(fine*Math.min(7,.8+Math.sqrt(q.worn)+.2*Math.max(W/H,H/W))));
@@ -336,7 +336,7 @@ function world(P,plan,opt={}){
   }
   w.destroyBody(b);api.broken.push(q);api.onbreak?.(q)
  };
- const api={world:w,edge,most:opt.most||320,parts,slab,time:0,left:0,knocked:[],chips:[],broken:[],
+ const api={world:w,edge,most:opt.most||ORDINARY,parts,slab,time:0,left:0,knocked:[],chips:[],broken:[],
   pose(q){const p=q.b.getPosition();return {x:p.x*UNIT,y:p.y*UNIT,rot:q.b.getAngle()}},
   moved(q){const p=api.pose(q);return Math.hypot(p.x-q.home.x,p.y-q.home.y)+Math.abs(p.rot)*q.s.w/2},
   step(dt){
@@ -450,6 +450,16 @@ function film(plan,standing,pulled,fallen){
  return f
 }
 const chipAt=(c,t)=>{t-=c.t;if(t<0)return null;const y=c.y+c.vy*t-G*UNIT*t*t/2;if(y>c.r)return {x:c.x+c.vx*t,y};const T=(c.vy+Math.sqrt(c.vy*c.vy+2*G*UNIT*Math.max(0,c.y-c.r)))/(G*UNIT);return {x:c.x+c.vx*T,y:c.r}};
+// How long this computer takes over a heap of rubble: a sixtieth of a second of `n` pieces
+// costs it about `weigh() * n ** 1.5` ms, once they lie on one another.
+const HEAP=1.5;
+function weigh(P){
+ const slabs=[];for(let k=0;k<160;k++)slabs.push({id:k,x:(k%16-7.5)*24+(k/16|0)%2*9,y:14+(k/16|0)*24,w:16+k%5*3,h:14+k%3*4});
+ const sim=world(P,{slabs,posts:[]},{wall:210,breaks:true}),t=[];sim.most=0;
+ for(let k=0;k<90;k++){const a=performance.now();sim.step(1/60);if(k>50)t.push(performance.now()-a)}
+ // Rubble from a real collapse was found to cost about 1.3 times as much as this tidy heap.
+ return 1.3*t.sort((a,b)=>a-b)[t.length>>1]/160**HEAP
+}
 function serve(P,send){
  let on=null;
  const clock=()=>typeof performance==='undefined'?0:performance.now();
@@ -471,6 +481,6 @@ function serve(P,send){
   else if(m.act==='end')on=null
  }
 }
-return {film,serve,chipAt,UNIT,G,world,collapse,HEAD,BLOCK,GAP,ROW,POST,reach,uses,supports,falls,choose,layout,random,area,shatter,TOUGH,SIZE}
+return {film,serve,weigh,HEAP,chipAt,UNIT,G,world,collapse,HEAD,BLOCK,GAP,ROW,POST,reach,uses,supports,falls,choose,layout,random,area,shatter,TOUGH,SIZE}
 })();
 if(typeof module!=='undefined')module.exports=towerCore;

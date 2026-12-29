@@ -30,9 +30,11 @@ break keeps mass and momentum. Pieces can break again, and sooner where a blow c
 
 The physics runs in `tower-worker.js`, a thread of its own, and in the page where a browser has no workers. The page
 only draws the latest positions it was sent. Each piece is drawn once and then only moved, and what stands still is
-drawn once per collapse. The strength of the stone is fixed, but how finely it splits is not: while pictures come on
-time and the physics has time to spare, `budget` in `tower.js` allows more and smaller pieces, up to 2,000, and it
-allows fewer once they come late. The next pull starts from what the last one managed. `TOUGH` is a chosen number, not a measured one. The towers offered first are the
+drawn once per collapse. The strength of the stone is fixed, but how finely it splits is not: `limit` in `tower.js`
+sets the number of pieces, from 200 to 2,000, by what the computer can move without its pictures coming late. The
+worker times a small heap of blocks when it starts, and every collapse corrects that.
+
+`TOUGH` is a chosen number, not a measured one. The towers offered first are the
 list `TOWERS` at the top of `tower.js`, picked to be
 tall and to have several separate routes from the top to the ground; check their Lean names when the snapshot changes.
 

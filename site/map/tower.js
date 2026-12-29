@@ -39,9 +39,9 @@ const tower=(()=>{
 const C=towerCore,HEADROOM=34,GROUND=26,CLEAR=30,PALE='#f1f4f9',INK='#455469',FONT='"Times New Roman",Times,serif';
 const v={
  root:'',missing:'',preset:null,tops:[],shown:[],standing:[],past:[],plan:null,uses:null,no:new Map(),
- target:-1,hover:-1,z:1,zoom:1,panX:0,w:0,h:0,sim:null,film:null,back:null,fade:0,raf:0,down:null,room:0,late:0,load:0
+ target:-1,hover:-1,z:1,zoom:1,panX:0,w:0,h:0,sim:null,film:null,back:null,fade:0,raf:0,down:null,heap:.0016,drawn:2000,heavy:0,peak:0,late:0,load:0
 };
-let canvas,ctx,ask=null,loading=null,films=0;
+let canvas,ctx,ask=null,own=false,loading=null,films=0;
 const byName=name=>idx.has(name)?idx.get(name):-1;
 const active=()=>state.layout==='tower'&&state.view==='map'&&state.method!=='list';
 const calm=()=>!!motion.media?.matches||el('motion')?.value==='off';
@@ -137,13 +137,13 @@ function apart(){
   };
   w.onerror=e=>{e.preventDefault?.();fail()};
   w.onmessage=e=>{
-   if(e.data!=='ready')return hear(e.data);
-   clearTimeout(late);ask=m=>w.postMessage(m);yes()
+   if(!e.data.ready)return hear(e.data);
+   clearTimeout(late);v.heap=e.data.heap;ask=m=>w.postMessage(m);own=true;yes()
   }
  })
 }
 function inPage(){
- const start=()=>{ask=C.serve(planck,hear)};
+ const start=()=>{ask=C.serve(planck,hear);own=false};
  if(typeof planck!=='undefined'){start();return Promise.resolve()}
  return new Promise((yes,no)=>{
   const s=document.createElement('script');s.src='vendor/planck.min.js';
@@ -160,9 +160,9 @@ function pull(i,grip=null){
  if(still()){commit(i);v.past[v.past.length-1].film=null;refresh();return true}
  const s=v.plan.slabs.find(q=>q.id===i),side=s.x<0?-1:1,edge=v.w/2/v.z-4;
  const sim=v.sim=C.film(v.plan,v.standing.slice(),i,new Set(willFall(i))),id=sim.id=++films;
- v.room||=narrow()?220:320;v.fade=0;
+ v.fade=0;
  sim.drag=(x,y)=>{sim.tug={x,y}};sim.release=()=>{sim.tug=null;ask?.({act:'release',id})};
- ask({act:'pull',id,plan:v.plan,standing:v.standing,pulled:i,below:v.uses.below,opt:{wall:Math.max(edge,v.plan.width/2+20),grip,auto:grip?0:side,most:v.room}});
+ ask({act:'pull',id,plan:v.plan,standing:v.standing,pulled:i,below:v.uses.below,opt:{wall:Math.max(edge,v.plan.width/2+20),grip,auto:grip?0:side,most:limit()}});
  if(!grip)commit(i);
  refresh();if(!grip)follow();run();return true
 }
@@ -207,31 +207,41 @@ function reset(){
  if(v.past.length===1){undo();return}
  settle();v.last='';v.past=[];v.standing=v.shown.slice();refresh()
 }
-// How many pieces there may be. Every computer gets as many as it can move: the limit rises
-// while new pictures come on time and the physics has time to spare, and drops when they come late.
-// What one collapse has shown about the computer, the next one starts from.
+// How many pieces there may be: as many as this computer can move without its pictures
+// coming late. The physics gives its own limit, because a heap costs far more than the same
+// pieces in the air, and by the time it has formed they cannot be put together again.
+// `heap` is the time that a sixtieth of a second takes (see `weigh`), measured when the worker starts, and again in every collapse. Drawing has no
+// such lag, so `drawn` comes down as soon as pictures are late, and is remembered.
 let beat=16.7;
+function limit(){
+ const least=narrow()?100:200,most=narrow()?700:2000;
+ return Math.round(Math.max(least,Math.min(most,v.drawn,((own?.75:.4)*16.7/pace()/Math.max(v.heap,v.peak))**(1/C.HEAP))))
+}
 function budget(gap){
- const s=v.sim,least=narrow()?100:160,most=narrow()?700:2000,load=s.cost/beat;
+ const s=v.sim;
  // The time between pictures on this screen, from the shortest gaps seen.
  beat=Math.max(6.9,Math.min(17.5,beat+(gap-beat)*(gap<beat?.2:.002)));
- v.late+=(Math.min(gap,100)-v.late)*.1;v.load+=(load-v.load)*.1;
- if(v.late>1.55*beat||v.load>.9)v.room=Math.max(least,Math.min(v.room,s.bodies*.9));
- else if(v.load<.55&&v.late<1.25*beat)v.room=Math.min(most,v.room*1.03)
+ v.late+=(Math.min(gap,100)-v.late)*.1;v.load+=(s.cost/beat-v.load)*.1;
+ if(s.bodies>limit()*.6&&s.span>0){v.heavy+=(s.cost/60/s.span/s.bodies**C.HEAP-v.heavy)*.1;v.peak=Math.max(v.peak,v.heavy)}
+ // With few pieces about, something else is holding the page up, and fewer would not help.
+ if(v.late>1.55*beat&&v.load<.8&&s.bodies>limit()*.5){s.behind=true;v.drawn=Math.min(v.drawn,s.bodies*.85)}
 }
 // Say how far it broke, once it has come to rest.
 function tally(s){
+ if(v.peak)v.heap=v.peak;
+ // A collapse that kept time throughout may try a few more next time.
+ if(!s.behind)v.drawn=Math.min(2000,v.drawn*1.15);
  let n=0;for(let k=0;3*k<s.now.at.length;k++)if(s.parts[k].shard&&s.now.at[3*k]===s.now.at[3*k])n++;
  if(n&&v.last&&!/pieces\.$/.test(v.last)){v.last+=' It broke into '+fmt(n)+' pieces.';line()}
 }
 function run(){
  if(v.raf)return;
- let then=performance.now(),seen=then,owed=0;v.late=beat;v.load=0;
+ let then=performance.now(),seen=then,owed=0;v.late=beat;v.load=v.heavy=v.peak=0;
  const tick=now=>{
   const dt=Math.min(.034,(now-then)/1000)*pace();then=now;v.raf=0;
   if(v.sim){
    const s=v.sim;owed=Math.min(.034,owed+dt);
-   if(!s.busy){s.busy=true;const step={act:'step',id:s.id,dt:owed,most:Math.round(v.room),tug:s.tug};owed=0;ask(step)}
+   if(!s.busy){s.busy=true;s.span=owed;const step={act:'step',id:s.id,dt:owed,most:limit(),tug:s.tug};owed=0;ask(step)}
    if(s.fresh){s.fresh=false;budget(now-seen);seen=now}
    if(v.down?.tug&&s.out&&!v.down.done){v.down.done=true;commit(s.pulled);refresh()}
    if(s.out&&!v.down?.tug&&(s.time>4.6||s.time>1.6&&s.rest)){if(!v.fade)tally(s);v.fade+=dt/.7;if(v.fade>=1){settle();refresh()}}
@@ -473,7 +483,7 @@ function drawList(){
   :`<p class="towerlist"><b>Towers:</b> ${known.map(([t,k])=>t===p?`<b aria-current="true">${esc(t.title)}</b>`:`<a href="#map/tower?root=${encodeURIComponent(t.tops[0])}" data-tower="open:${k}">${esc(t.title)}</a>`).join('&nbsp;<span aria-hidden="true">·</span> ')}&nbsp;<span aria-hidden="true">·</span> ${find}</p>`)
   +(p?`<p class="towerwhy"><span>${esc(p.why)}</span> ${!v.no.has(byName(p.pull))?'':button('pull:'+byName(p.pull),'Pull '+v.no.get(byName(p.pull))+', '+esc(title(byName(p.pull))),!v.standing.includes(byName(p.pull)))}</p>`:'');
  el('towerdock').innerHTML=`<div class="towerbar"><p id="towerline" role="status"></p><div class="toweracts">${button('pull','Pull it out')}${button('undo','Undo')}${button('reset','Reset')}${button('read','Read statement')}${button('root','Build its own tower')}</div></div>
- <p class="towercaption"><b>Figure 1.</b> A post stands under a result for each result that it needs. A dashed post, or a number in brackets, leads through results that are not shown. <span class="above">Orange</span> blocks rest on the one you point at, and <span class="below">blue</span> blocks hold it up. The blocks fall under gravity as stone would, with one rule added: a proof needs all of its supports, so when one goes, the others go too. A falling block breaks where it is hit hard enough, after about a third of a storey of free fall for one of ordinary size. The pieces can break again, into as many as your computer can move smoothly. Larger ones break more easily than small ones, as in real stone, and cracked ones sooner still. What still stands never breaks, because a result does not depend on what rests on it.</p>
+ <p class="towercaption"><b>Figure 1.</b> A post stands under a result for each result that it needs. A dashed post, or a number in brackets, leads through results that are not shown. <span class="above">Orange</span> blocks rest on the one you point at, and <span class="below">blue</span> blocks hold it up. The blocks fall under gravity as stone would, with one rule added: a proof needs all of its supports, so when one goes, the others go too. A falling block breaks where it is hit hard enough, after about a third of a storey of free fall for one of ordinary size. The pieces can break again, into <span title="The physics runs in ${own?'a thread of its own':'the page itself'}">as many as your computer can move smoothly</span>. Larger ones break more easily than small ones, as in real stone, and cracked ones sooner still. What still stands never breaks, because a result does not depend on what rests on it.</p>
  <div class="wide"><table class="towertable"><thead><tr><th class="num">No.</th><th>Result</th><th class="kind">Kind</th><th>Uses</th><th class="num">Falls with it</th></tr></thead><tbody></tbody></table></div>`;
  rows();line()
 }

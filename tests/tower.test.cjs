@@ -57,7 +57,7 @@ function page(width = 1100, { still = false } = {}) {
   return {
     context, tower, view: tower.view, element,
     // The clock here stands still while the physics runs, so hold the pieces to an ordinary number.
-    frames(k, ms = 1000 / 60, most = 320) { while (k-- && queue.length) { tower.view.room = Math.min(tower.view.room, most); clock += ms; const now = queue; queue = []; now.forEach(f => f(clock)); } return queue.length; },
+    frames(k, ms = 1000 / 60, most = 260) { while (k-- && queue.length) { tower.view.drawn = Math.min(tower.view.drawn, most); clock += ms; const now = queue; queue = []; now.forEach(f => f(clock)); } return queue.length; },
     where(i) { const v = tower.view, s = v.plan.slabs.find(b => b.id === i); return { clientX: v.w / 2 + v.panX + s.x * v.z, clientY: v.h - 26 - s.y * v.z }; },
     send(type, extra) { canvas.on[type](event(extra)); },
     key(k) { tower.key(event({ key: k })); }
@@ -327,21 +327,23 @@ test('after a pull the table counts only what can still fall', () => {
 });
 
 test('there are as many pieces as the computer can move, and what it managed is remembered', () => {
-  // `ms` between pictures, and `each` ms of physics for one piece.
-  const run = (ms, each) => {
-    const p = page(), { view, tower, context } = p; let most = 0;
-    tower.show();
-    const pull = () => {
-      tower.pull(idx.get(presets[0].pull));
-      const take = view.sim.take; view.sim.take = m => take({ ...m, cost: m.bodies * each });
-      for (let t = 0; t < 2000 && view.sim; t += Math.min(ms, 34)) { p.frames(1, ms, Infinity); if (view.sim) most = Math.max(most, view.sim.bodies); }
-    };
-    pull(); return { most, room: view.room };
+  // `ms` between pictures once there are more than `most` pieces, and `heap` as `weigh` gives it.
+  const run = (heap, most = Infinity, ms = 40) => {
+    const p = page(), { view, tower } = p, peaks = [];
+    tower.show(); view.heap = heap;
+    for (let k = 0; k < 2; k++) {
+      let peak = 0; tower.pull(idx.get(presets[0].pull));
+      const take = view.sim.take; view.sim.take = m => take({ ...m, cost: heap * m.bodies ** core.HEAP * view.sim.span * 60 });
+      for (let t = 0; t < 2000 && view.sim;) { const d = view.sim.bodies > most ? ms : 1000 / 60; t += Math.min(d, 34); p.frames(1, d, Infinity); if (view.sim) peak = Math.max(peak, view.sim.bodies); }
+      peaks.push(peak); tower.reset(); for (let n = 0; n < 300 && view.back; n++) p.frames(1, 1000 / 60, Infinity);
+    }
+    return peaks;
   };
-  const quick = run(1000 / 60, .001), heavy = run(1000 / 60, .06), late = run(45, .001);
-  assert.ok(quick.most > 450, 'quick ' + quick.most); assert.ok(quick.room > 1000);
-  assert.ok(heavy.most < quick.most * .7, 'heavy ' + heavy.most); assert.ok(late.most < quick.most * .7, 'late ' + late.most);
-  assert.ok(heavy.room < 320 && late.room < 320);
+  const quick = run(.0004), heavy = run(.0016), late = run(.0004, 350);
+  assert.ok(quick[0] > 500, 'quick ' + quick);
+  assert.ok(heavy[0] < 330 && heavy[1] < 330, 'heavy ' + heavy);
+  assert.ok(late[1] < quick[1] * .8, 'late ' + late + ' against ' + quick);
+  assert.ok(core.weigh(planck) > 0);
 });
 
 test('the physics runs in a worker, and in the page where there is none', async () => {
