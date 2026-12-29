@@ -36,7 +36,7 @@ const TOWERS=[
   names:{"PhyslibStatisticalMechanics.IsDiscrete.mathematicalPartitionFunction_eq":"Sum over states","PhyslibStatisticalMechanics.IsDiscrete.partitionFunction_eq":"Partition function with h","PhyslibStatisticalMechanics.IsDiscrete.probability_eq_gibbs":"Boltzmann’s weights","PhyslibStatisticalMechanics.partitionSum":"Z","PhyslibStatisticalMechanics.gibbs":"Gibbs weights","PhyslibStatisticalMechanics.negMulLog_le":"A bound on −q log q","PhyslibStatisticalMechanics.summable_entropy":"The entropy is finite","PhyslibStatisticalMechanics.entropy_le_mean_add_log":"Gibbs’ inequality","PhyslibStatisticalMechanics.eq_gibbs_of_mean_add_log_le":"When it is an equality","PhyslibStatisticalMechanics.PhotonMode.minimum":"Light at a temperature","PhyslibStatisticalMechanics.IsDiscrete.freeEnergy_probability":"⟨E⟩ − TS = −kT log Z","PhyslibStatisticalMechanics.IsDiscrete.helmholtzFreeEnergy_le":"Lowest free energy","PhyslibStatisticalMechanics.IsDiscrete.eq_probability_of_freeEnergy_le":"No other is as low"}}
 ];
 const tower=(()=>{
-const C=towerCore,HEADROOM=34,GROUND=26,CLEAR=30,PALE='#f1f4f9',INK='#455469',FONT='"Times New Roman",Times,serif';
+const C=towerCore,HEADROOM=34,GROUND=26,CLEAR=30,SLOW=26,PALE='#f1f4f9',INK='#455469',FONT='"Times New Roman",Times,serif';
 const v={
  root:'',missing:'',preset:null,tops:[],shown:[],standing:[],past:[],plan:null,uses:null,no:new Map(),
  target:-1,hover:-1,z:1,zoom:1,panX:0,w:0,h:0,sim:null,film:null,back:null,fade:0,raf:0,down:null,drawn:false
@@ -182,8 +182,10 @@ function reset(){
 }
 function run(){
  if(v.raf)return;
- let then=performance.now();
+ let then=performance.now(),slow=0;
  const tick=now=>{
+  // Where the page cannot keep up, stop making more pieces.
+  slow+=(Math.min(now-then,100)-slow)*.1;if(v.sim&&slow>SLOW)v.sim.most=Math.min(v.sim.most,Math.max(100,v.sim.world.getBodyCount()));
   const dt=Math.min(.034,(now-then)/1000)*pace();then=now;v.raf=0;
   if(v.sim){
    const s=v.sim;s.step(dt);
@@ -216,7 +218,7 @@ function bevel(c,w,h,fill,line,k=1){
 }
 function slab(c,s,p,look,alpha=1){
  const z=v.z,w=s.w*z,h=s.h*z,n=nodes[s.id],small=narrow(),top=v.tops.includes(s.id);
- c.save();c.globalAlpha=alpha;c.translate(X(p.x),Y(p.y));c.rotate(-(p.rot||0));
+ c.save();c.globalAlpha=alpha;if(p){c.translate(X(p.x),Y(p.y));c.rotate(-(p.rot||0))}
  bevel(c,w,h,look.fill,look.line,z);
  if(top){c.strokeStyle=look.line;c.lineWidth=1*z;c.strokeRect(-w/2+3*z,-h/2+3*z,w-6*z,h-6*z)}
  if(look.target){c.strokeStyle='#000';c.lineWidth=2.4;c.strokeRect(-w/2,-h/2,w,h)}
@@ -239,7 +241,7 @@ function slab(c,s,p,look,alpha=1){
 }
 function post(c,s,p,look,alpha=1){
  const z=v.z,w=s.w*z,h=s.h*z,cap=Math.min(4*z,h*.2),web=s.w>40?w*.86:w*.56;
- c.save();c.globalAlpha=alpha;c.translate(X(p.x),Y(p.y));c.rotate(-(p.rot||0));
+ c.save();c.globalAlpha=alpha;if(p){c.translate(X(p.x),Y(p.y));c.rotate(-(p.rot||0))}
  c.strokeStyle=look.line;c.lineWidth=1.1*z;
  c.fillStyle=s.direct?(look.mark?look.fill:'#dfe5ee'):'#fff';
  c.fillRect(-web/2,-h/2,web,h);
@@ -249,26 +251,47 @@ function post(c,s,p,look,alpha=1){
  c.restore()
 }
 const span=p=>({y0:Math.min(...p.map(q=>q.y)),y1:Math.max(...p.map(q=>q.y))});
+const sheet=(w,h)=>{const s=document.createElement('canvas');s.width=Math.max(1,Math.ceil(w));s.height=Math.max(1,Math.ceil(h));return s};
 // A broken piece still shows its own part of the block's face, lettering included.
+// There can be hundreds, so each is drawn once and then only moved and turned.
 function piece(c,q,p,look,alpha){
- const z=v.z,cos=Math.cos(p.rot),sin=Math.sin(p.rot);
- c.save();c.translate(X(p.x),Y(p.y));c.rotate(-p.rot);
- const edge=()=>{c.beginPath();q.poly.forEach((a,k)=>{const x=(a.x-q.mid.x)*z,y=-(a.y-q.mid.y)*z;k?c.lineTo(x,y):c.moveTo(x,y)});c.closePath()};
- c.save();edge();c.clip();
- c.rotate(p.rot);c.translate(-X(p.x),-Y(p.y));
- (q.kind==='slab'?slab:post)(c,q.s,{x:p.x-q.mid.x*cos+q.mid.y*sin,y:p.y-q.mid.x*sin-q.mid.y*cos,rot:p.rot},{...look,target:false,part:q.span||(q.span=span(q.poly))},alpha);
+ const key=[v.z,look.line,look.target].join();
+ if(q.art?.key!==key)q.art=portrait(q,look,key);
+ const {image,x,y,w,h}=q.art;
+ c.save();c.globalAlpha=alpha;c.translate(X(p.x),Y(p.y));c.rotate(-p.rot);c.drawImage(image,x,y,w,h);c.restore()
+}
+function portrait(q,look,key){
+ const z=v.z,fine=Math.max(2,Math.min(2.5,window.devicePixelRatio||1)),pts=q.poly.map(a=>({x:(a.x-q.mid.x)*z,y:-(a.y-q.mid.y)*z}));
+ const xs=pts.map(a=>a.x),ys=pts.map(a=>a.y),x=Math.min(...xs)-2,y=Math.min(...ys)-2,w=Math.max(...xs)+2-x,h=Math.max(...ys)+2-y;
+ const image=sheet(w*fine,h*fine),c=image.getContext('2d'),edge=()=>{c.beginPath();pts.forEach((a,k)=>k?c.lineTo(a.x,a.y):c.moveTo(a.x,a.y));c.closePath()};
+ c.setTransform(fine,0,0,fine,-x*fine,-y*fine);
+ c.save();edge();c.clip();c.translate(-q.mid.x*z,q.mid.y*z);
+ (q.kind==='slab'?slab:post)(c,q.s,null,{...look,target:false,part:span(q.poly)});
  c.restore();
- if(q.kind==='slab'||q.s.direct){c.globalAlpha=alpha;c.strokeStyle=look.target?'#000':look.line;c.lineWidth=look.target?1.8:1.1*z;c.lineJoin='round';edge();c.stroke()}
- c.restore()
+ if(q.kind==='slab'||q.s.direct){c.strokeStyle=look.target?'#000':look.line;c.lineWidth=look.target?1.8:1.1*z;c.lineJoin='round';edge();c.stroke()}
+ return {key,image,x,y,w:image.width/fine,h:image.height/fine}
 }
 function ghost(c,s){
  const z=v.z;c.save();c.translate(X(s.x),Y(s.y));c.setLineDash([2,4]);c.strokeStyle='#98a3b5';c.lineWidth=1;
  c.strokeRect(-s.w*z/2,-s.h*z/2,s.w*z,s.h*z);
  c.fillStyle='#6b7688';c.textAlign='center';c.textBaseline='middle';c.font=13*z+'px '+FONT;c.fillText(v.no.get(s.id),0,0);c.restore()
 }
+// While blocks fall, all that stands still is drawn once and kept.
+let backdrop=null;
 function paint(){
  if(!ctx||!v.w)return;
- const c=ctx,w=v.w,h=v.h;
+ const film=v.sim||v.back?.film;
+ if(!film){backdrop=null;scene(ctx,null);return}
+ const key=[v.w,v.h,v.z,v.panX,canvas.width,v.standing.length].join();
+ if(backdrop?.film!==film||backdrop.key!==key){
+  const image=sheet(canvas.width,canvas.height),c=image.getContext('2d'),d=canvas.width/v.w;
+  c.setTransform(d,0,0,d,0,0);scene(c,film);backdrop={film,key,image}
+ }
+ ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.drawImage(backdrop.image,0,0);ctx.restore();
+ falling(ctx,film)
+}
+function scene(c,film){
+ const w=v.w,h=v.h;
  c.clearRect(0,0,w,h);c.fillStyle='#fff';c.fillRect(0,0,w,h);
  // The ground, hatched as in an engineering drawing.
  const g=h-GROUND;c.save();c.beginPath();c.rect(0,g,w,10);c.clip();c.strokeStyle='#9aa6b8';c.lineWidth=1;c.beginPath();
@@ -277,7 +300,6 @@ function paint(){
  if(!v.plan){
   c.fillStyle='#000';c.textAlign='center';c.font='20px '+FONT;c.fillText(v.missing?'That result is not in this snapshot':'Choose a tower, or find any result',w/2,h*.45);return
  }
- const film=v.sim||v.back?.film,frame=v.back?film.reel[Math.max(0,Math.floor(v.back.at))]:null;
  const loose=new Set();if(film)for(const q of film.parts)if(q.loose)loose.add(q.s);
  const standing=new Set(v.standing),aim=!v.sim&&!v.back?(v.hover>=0?v.hover:v.target):-1,lit=aim>=0&&standing.has(aim);
  const falling=lit?new Set(willFall(aim)):film&&!v.back?film.fallen:null,under=lit?new Set([...v.uses.below.get(aim)]):null;
@@ -293,18 +315,6 @@ function paint(){
    for(const p of v.plan.posts)if(standing.has(p.user)&&!loose.has(p)&&(p.user===s.id||p.used===s.id)){c.save();c.beginPath();c.rect(X(s.x-s.w/2)-1,Y(s.y+s.h/2)-5*v.z,s.w*v.z+2,s.h*v.z+10*v.z);c.clip();post(c,p,home(p),lit&&falling.has(p.user)&&falling.has(p.used)?tint(p.user,falling):lit&&(p.user===aim||under.has(p.user))?tint(p.used,null,under):tint(-1));c.restore()}}
  }
  for(const s of v.plan.slabs)if(standing.has(s.id)&&!loose.has(s))slab(c,s,home(s),{...tint(s.id,falling,under),target:s.id===aim&&lit});
- if(film){
-  const alpha=v.sim?1-Math.min(1,v.fade):1;
-  for(const layer of ['post','slab','own'])film.parts.forEach((q,k)=>{
-   if(!q.loose||(q.own?'own':q.kind)!==layer)return;
-   const at=frame?frame[k]:q.gone?null:film.pose(q);if(!at)return;
-   const look=q.kind==='slab'?{...tint(q.s.id,film.fallen),target:!!q.own&&!v.back}:{line:INK,fill:'#fff'};
-   if(q.shard)piece(c,q,at,look,alpha);else (q.kind==='slab'?slab:post)(c,q.s,at,look,alpha)
-  });
-  c.save();c.globalAlpha=alpha;c.fillStyle=INK;
-  for(const chip of film.chips){const q=film.chip(chip,frame?frame.time:film.time);if(q)c.fillRect(X(q.x)-chip.r*v.z,Y(q.y)-chip.r*v.z,2*chip.r*v.z,2*chip.r*v.z)}
-  c.restore()
- }
  // Uses that carry no weight, because a chain of other blocks already implies them.
  if(lit){
   c.save();c.strokeStyle='#1d4ed8';c.lineWidth=1.4;c.setLineDash([1.5,4]);c.lineCap='round';
@@ -315,6 +325,20 @@ function paint(){
   }
   c.restore()
  }
+}
+// What is falling, or being put back.
+function falling(c,film){
+ const frame=v.back?film.reel[Math.max(0,Math.floor(v.back.at))]:null;
+ const alpha=v.sim?1-Math.min(1,v.fade):1;
+ for(const layer of ['post','slab','own'])film.parts.forEach((q,k)=>{
+  if(!q.loose||(q.own?'own':q.kind)!==layer)return;
+  const at=frame?frame[k]:q.gone?null:film.pose(q);if(!at)return;
+  const look=q.kind==='slab'?{...tint(q.s.id,film.fallen),target:!!q.own&&!v.back}:{line:INK,fill:'#fff'};
+  if(q.shard)piece(c,q,at,look,alpha);else (q.kind==='slab'?slab:post)(c,q.s,at,look,alpha)
+ });
+ c.save();c.globalAlpha=alpha;c.fillStyle=INK;
+ for(const chip of film.chips){const q=film.chip(chip,frame?frame.time:film.time);if(q)c.fillRect(X(q.x)-chip.r*v.z,Y(q.y)-chip.r*v.z,2*chip.r*v.z,2*chip.r*v.z)}
+ c.restore()
 }
 
 // ---- Size --------------------------------------------------------------------

@@ -56,7 +56,7 @@ function page(width = 1100, { still = false } = {}) {
   const event = extra => ({ button: 0, pointerId: 1, pointerType: 'mouse', preventDefault() {}, stopPropagation() {}, ...extra });
   return {
     context, tower, view: tower.view, element,
-    frames(k) { while (k-- && queue.length) { clock += 1000 / 60; const now = queue; queue = []; now.forEach(f => f(clock)); } return queue.length; },
+    frames(k, ms = 1000 / 60) { while (k-- && queue.length) { clock += ms; const now = queue; queue = []; now.forEach(f => f(clock)); } return queue.length; },
     where(i) { const v = tower.view, s = v.plan.slabs.find(b => b.id === i); return { clientX: v.w / 2 + v.panX + s.x * v.z, clientY: v.h - 26 - s.y * v.z }; },
     send(type, extra) { canvas.on[type](event(extra)); },
     key(k) { tower.key(event({ key: k })); }
@@ -314,6 +314,28 @@ test('after a pull the table counts only what can still fall', () => {
     assert.equal(last, left ? String(left) : 'nothing');
   }
   assert.ok(view.standing.some(i => core.falls(view.uses.below, view.shown, i).length > core.falls(view.uses.below, view.standing, i).length));
+});
+
+test('where the page cannot keep up, fewer pieces are made', () => {
+  const run = ms => {
+    const p = page(), { view, tower } = p; let most = 0;
+    tower.show(); tower.pull(idx.get(presets[0].pull));
+    for (let t = 0; t < 2200 && view.sim; t += Math.min(ms, 34)) { p.frames(1, ms); if (view.sim) most = Math.max(most, view.sim.world.getBodyCount()); }
+    return most;
+  };
+  const fast = run(1000 / 60), slow = run(60);
+  assert.ok(fast > 200 && slow < fast * .8, slow + ' against ' + fast);
+});
+
+test('nothing sinks through the ground, or out past the walls', () => {
+  for (const t of [presets[0], presets[2]]) {
+    const links = supports(nodes, t.shown), plan = layout(t.shown, links.edges, WIDE);
+    const sim = collapse(planck, plan, t.shown, idx.get(t.pull), links.below, { wall: 545, auto: 1 });
+    for (let k = 0; k < 230; k++) {
+      sim.step(1 / 60); if (k % 5) continue;
+      for (const q of sim.parts) if (q.loose && !q.gone) { const at = sim.pose(q); assert.ok(at.y > -3 && Math.abs(at.x) < 550, at.x + ', ' + at.y); }
+    }
+  }
 });
 
 test('with reduced motion a pull is immediate', () => {

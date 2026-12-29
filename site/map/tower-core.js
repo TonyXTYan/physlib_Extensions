@@ -207,7 +207,8 @@ function layout(shown,edges,opt={}){
 // Rigid bodies from Box2D (planck.js). A block is 38 px, taken as 30 cm of stone,
 // so free fall is 9.81 m/s^2 at that scale. Two things are added to it: how pieces
 // break, just below, and the rule in `collapse` that a proof needs all its supports.
-const UNIT=60,STONE=BLOCK/.3,G=9.81*STONE/UNIT,TICK=1/240;
+// Time runs in steps of 1/240 s, or of 1/120 s while more than `CROWD` pieces move.
+const UNIT=60,STONE=BLOCK/.3,G=9.81*STONE/UNIT,TICK=1/240,CROWD=110;
 
 // ---- How they break ----------------------------------------------------------
 // A blow absorbs the energy J v / 2, from its impulse J and its closing speed v.
@@ -254,11 +255,12 @@ function shatter(p,at,n,rnd){
 }
 function world(P,plan,opt={}){
  P.Settings.linearSlop=.0008;
- const V=(x,y)=>new P.Vec2(x/UNIT,y/UNIT),w=new P.World({gravity:new P.Vec2(0,-G),allowSleep:true});
- const floor=w.createBody();
- floor.createFixture({shape:new P.Edge(V(-9000,0),V(9000,0)),friction:.6});
+ const V=(x,y)=>new P.Vec2(x/UNIT,y/UNIT),w=new P.World({gravity:new P.Vec2(0,-G),allowSleep:true,continuousPhysics:false});
+ // The ground and the walls are thick, so that nothing can pass through them in one step.
+ const solid=(b,x0,y0,x1,y1,friction)=>b.createFixture({shape:new P.Box((x1-x0)/2/UNIT,(y1-y0)/2/UNIT,V((x0+x1)/2,(y0+y1)/2),0),friction});
+ solid(w.createBody(),-9000,-300,9000,0,.6);
  // Edges of the page, so that rubble stays in view.
- const edge=w.createBody();if(opt.wall)for(const x of [-opt.wall,opt.wall])edge.createFixture({shape:new P.Edge(V(x,0),V(x,9000)),friction:.1});
+ const edge=w.createBody();if(opt.wall){solid(edge,-opt.wall-300,0,-opt.wall,9000,.1);solid(edge,opt.wall,0,opt.wall+300,9000,.1)}
  const parts=[],slab=new Map();
  const box=s=>{const x=s.w/2-.05,y=s.h/2;return [{x:-x,y:-y},{x,y:-y},{x,y},{x:-x,y}]};
  const add=(s,kind)=>{
@@ -284,6 +286,8 @@ function world(P,plan,opt={}){
  if(opt.breaks)w.on('post-solve',(c,hit)=>{
   const js=hit.normalImpulses;let J=0;for(const j of js)J+=j||0;if(J<.02)return;
   const A=c.getFixtureA().getBody(),B=c.getFixtureB().getBody(),a=A.getUserData(),b=B.getUserData();
+  // Most contacts only carry weight. Leave them out before the costly part.
+  const most=q=>q?.loose?Math.hypot(q.vx,q.vy)+Math.abs(q.va)*q.s.w/UNIT:0;if(most(a)+most(b)<1)return;
   const m=c.getWorldManifold(null);if(!m||!m.points.length)return;
   const at={x:0,y:0};let J1=0;m.points.forEach((q,k)=>{const j=js[k]||0;if(!q||!j)return;at.x+=q.x*j;at.y+=q.y*j;J1+=j});if(!J1)return;
   at.x/=J1;at.y/=J1;
@@ -297,11 +301,10 @@ function world(P,plan,opt={}){
    const old=blows.get(q);if(!old||old.share<share)blows.set(q,{share,J,at:{...at},n:{x:m.normal.x*sign,y:m.normal.y*sign},o,close})
   }
  });
- const most=opt.most||320;
  const split=(q,hit)=>{
   const b=q.b,d=Math.sqrt(b.getMass())*UNIT;
   // Late in a big collapse the smaller pieces stop breaking first, so that every block still can.
-  if(d<SMALLEST||w.getBodyCount()>(q.shard?most*.8:most))return;
+  if(d<SMALLEST||w.getBodyCount()>(q.shard?api.most*.8:api.most))return;
   const l=b.getLocalPoint(new P.Vec2(hit.at.x,hit.at.y)),at={x:l.x*UNIT+q.mid.x,y:l.y*UNIT+q.mid.y};
   const xs=q.poly.map(p=>p.x),ys=q.poly.map(p=>p.y),W=Math.max(...xs)-Math.min(...xs),H=Math.max(...ys)-Math.min(...ys);
   const n=Math.max(2,Math.min(7,Math.round(.8+Math.sqrt(q.worn)+.2*Math.max(W/H,H/W))));
@@ -331,15 +334,16 @@ function world(P,plan,opt={}){
   }
   w.destroyBody(b);api.broken.push(q);api.onbreak?.(q)
  };
- const api={world:w,edge,parts,slab,time:0,left:0,knocked:[],chips:[],broken:[],
+ const api={world:w,edge,most:opt.most||320,parts,slab,time:0,left:0,knocked:[],chips:[],broken:[],
   pose(q){const p=q.b.getPosition();return {x:p.x*UNIT,y:p.y*UNIT,rot:q.b.getAngle()}},
   chip(c,t=api.time){t-=c.t;if(t<0)return null;const y=c.y+c.vy*t-G*UNIT*t*t/2;if(y>c.r)return {x:c.x+c.vx*t,y};const T=(c.vy+Math.sqrt(c.vy*c.vy+2*G*UNIT*Math.max(0,c.y-c.r)))/(G*UNIT);return {x:c.x+c.vx*T,y:c.r}},
   moved(q){const p=api.pose(q);return Math.hypot(p.x-q.home.x,p.y-q.home.y)+Math.abs(p.rot)*q.s.w/2},
   step(dt){
    api.left+=dt;
    while(api.left>=TICK-1e-9){
+    const h=w.getBodyCount()>CROWD&&api.left>=2*TICK-1e-9?2*TICK:TICK;
     if(opt.breaks)for(const q of parts)if(q.loose&&!q.gone){const u=q.b.getLinearVelocity();q.vx=u.x;q.vy=u.y;q.va=q.b.getAngularVelocity()}
-    w.step(TICK,8,4);api.left-=TICK;api.time+=TICK;
+    w.step(h,8,4);api.left-=h;api.time+=h;
     if(blows.size){for(const [q,hit] of blows)if(q.worn>=1)split(q,hit);blows.clear()}
     api.after?.()
    }
@@ -402,8 +406,10 @@ function collapse(P,plan,standing,pulled,below,opt={}){
   for(const v of waiting){
    const q=sim.slab.get(v),p=sim.pose(q);
    if(!lost.has(v)&&sim.moved(q)>9)lost.set(v,sim.time);
-   const down=q.home.y-p.y>GAP*.8||Math.abs(p.rot)>.4;
-   if(down){waiting.delete(v);if(!lost.has(v))lost.set(v,sim.time);continue}
+   const down=q.home.y-p.y>GAP*.8;
+   if(down)waiting.delete(v);
+   // One that has tipped is on its way, but it may still land upright on what is left, so keep watching it.
+   if(down||Math.abs(p.rot)>.4){if(!lost.has(v))lost.set(v,sim.time);continue}
    const bad=legs.get(v).filter(l=>lost.has(l.s.used)),since=Math.min(Infinity,...bad.map(l=>lost.get(l.s.used)));
    if(knocked.has(v)){
     // A leg that is wedged against its neighbours gives up holding the block at all.
