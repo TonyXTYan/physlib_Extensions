@@ -4,7 +4,7 @@ const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const plain=x=>String(x||'').replace(/`/g,'').replace(/\*\*/g,'').replace(/\[([^\]]+)\]\([^)]+\)/g,'$1');
 const prose=x=>esc(plain(x)).replaceAll('\n','<br>');
 const colors=['#2663b7','#734bb6','#04896c','#c15d17','#b3265e','#068cab','#636f83','#287568','#ac5d1c','#7054a0','#9e4268','#444e5c','#2868aa','#414961','#97621d','#54623a'];
-const nav=[['map','Theorem map'],['list','List of results'],['compare','Compare proofs'],['sources','External repositories'],['saved','Saved results']];
+const nav=[['map','Map'],['list','List of results'],['compare','Compare proofs'],['sources','External repositories'],['saved','Saved results']];
 const allLibs=()=>new Set([0,1,2,3,4,5]);
 const kindLabel=k=>({def:'Definition',theorem:'Theorem',instance:'Instance',structure:'Structure',abbrev:'Abbreviation',projection:'Projection',inductive:'Inductive',opaque:'Opaque',axiom:'Axiom',constructor:'Constructor',class:'Class',constant:'Constant'}[k]||k);
 const nameEnd=s=>s.split('.').pop(),short=n=>nameEnd(n.name);
@@ -21,7 +21,7 @@ const book=n=>action('save',saved.has(n.name)?'Unsave':'Save',`data-book="${n.i}
 const isCompare=n=>pairs.findIndex(p=>p.shared.includes(n.name)||p.routes.some(r=>r.uses.includes(n.name)));
 const resultLink=(n,label)=>`<a href="#${routeKey()}?result=${encodeURIComponent(n.name)}" data-i="${n.i}" title="${esc(n.name)}">${label||esc(short(n))}</a>`;
 const pairLink=(i,label)=>`<a href="#compare/${i}" data-pair="${i}">${label||esc(pairs[i].title)}</a>`;
-const sourceLink=(i,label)=>i<0?`<a href="#map/foundations" data-nav="sources">${label}</a>`:
+const sourceLink=(i,label)=>i<0?`<a href="#foundations" data-nav="sources">${label}</a>`:
  `<a href="#sources/${i}" data-source="${i}">${label||esc(repos[i].name)}</a>`;
 const here=()=>state.view==='map'&&state.method==='list'?'list':state.view;
 function notify(msg){let bar=el('message');bar.hidden=false;bar.textContent=msg;clearTimeout(delay);delay=setTimeout(()=>bar.hidden=true,2200)}
@@ -30,7 +30,7 @@ function showNav(){
  const current=connectionsPage()?'sources':here()==='sources'?null:here();
  el('nav').innerHTML=nav.map(([id,title])=>{
   let label=title+(id==='saved'&&saved.size?' ('+saved.size+')':'');
-  const url=id==='list'?'map/list':id==='sources'?'map/foundations':id;
+  const url=id==='list'?'list':id==='sources'?'foundations':id==='map'?'grid':id;
   return current===id?`<b aria-current="page">${label}</b>`:`<a href="#${url}" data-nav="${id}">${label}</a>`
  }).map(t=>'<span>['+t+']</span>').join(' ');
 }
@@ -69,7 +69,7 @@ function render(){
  board.hidden=!isMap;page.hidden=isMap;
  if(!isMap){document.body.classList.remove('expanded');el('expand').textContent='Expand map'}
  menu();layoutNav();
- const title=nav.find(n=>n[0]===(connectionsPage()?'sources':here()))[1];
+ const name=connectionsPage()?'sources':here(),title=name==='map'?'Theorem explorer':nav.find(n=>n[0]===name)[1];
  el('title').textContent=title;document.title=title+' | Physics in Lean';
  const intro={
   map:foundations.active()?(foundations.root?'Trace a result through Physlib, Mathlib and Lean core. Use Find a result to change the starting point.':'Choose a band or library to see which declarations connect it to our work. The repository directory includes versions, licences and separately checked projects.'):state.layout==='paths'?'Follow two proofs to the same result, or see where two names share a single proof.':state.layout==='tower'?'A theorem, standing on the results it uses. <b>Pull out a block</b>, and whatever rests on it falls.':state.layout==='grid'?`Columns show dependency depth from left to right. <b>Pick a dot</b> to see <b class="below">what it uses</b> and <b class="above">what uses it</b>.`:`Each dot is a result from one of six physics libraries or an external source. <b>Pick a dot</b> to see <b class="below">what it uses</b> and <b class="above">what uses it</b>. Pick a library name to zoom in.`,
@@ -116,9 +116,9 @@ function routeKey(){
  if(route==='compare')route+='/'+state.compare;
  if(route==='sources'&&state.source!==-1)route+='/'+state.source;
  if(route==='map'){
-  if(state.method==='list')route+='/list';
-  else if(state.trace>=0)route+='/trace/'+state.trace;
-  else if(state.layout!=='grid')route+='/'+state.layout
+  if(state.method==='list')route='list';
+  else if(state.trace>=0)route='trace/'+state.trace;
+  else route=state.layout
  }
  return route
 }
@@ -145,8 +145,17 @@ function navigate(view,param=null,historyChange=true,layout='grid',trace=-1){
  if(view==='map'&&param!==null)state.method=param;
  render();if(historyChange){updateURL(true);window.scrollTo?.(0,0)}
 }
+// Each view of the map has a name of its own in the address. Older links put `map/` in front of it.
+const mapViews=['grid','network','tower','paths','foundations','list','trace'];
 function route(){
- const [slug,params]=location.hash.slice(1).split('?'),[view,id,trace]=slug.split('/');
+ let hash=location.hash.slice(1);
+ const older=/^map(?:\/([a-z]+)(\/\d+)?)?(?=\?|$)/.exec(hash);
+ if(older){
+  hash=(mapViews.includes(older[1])?older[1]+(older[2]||''):'grid')+hash.slice(older[0].length);
+  history.replaceState(null,'','#'+hash)
+ }
+ const [slug,params]=hash.split('?'),parts=slug.split('/');
+ const [view,id,trace]=mapViews.includes(parts[0])?['map',...parts]:parts;
  const search=new URLSearchParams(params||''),name=search.get('result');
  if(slug&&!['map','compare','sources','saved'].includes(view)){
   const target=mapBookmark(slug,idx,nodes);
@@ -309,9 +318,9 @@ function locationLinks(n){
  const suffix='?result='+encodeURIComponent(n.name);
  const onMap=here()==='map'&&!el('board').hidden;
  const links=[];
- if(!onMap||!isGrid()||state.trace>=0)links.push(`<a data-locate="grid" href="#map${suffix}">Find on grid</a>`);
- if(!onMap||isGrid()||graph.focus>=0)links.push(`<a data-locate="network" href="#map/network${suffix}">View in network</a>`);
- if(state.layout!=='tower'||state.towerRoot!==n.name)links.push(`<a data-locate="tower" href="#map/tower?root=${encodeURIComponent(n.name)}">Build tower</a>`);
+ if(!onMap||!isGrid()||state.trace>=0)links.push(`<a data-locate="grid" href="#grid${suffix}">Find on grid</a>`);
+ if(!onMap||isGrid()||graph.focus>=0)links.push(`<a data-locate="network" href="#network${suffix}">View in network</a>`);
+ if(state.layout!=='tower'||state.towerRoot!==n.name)links.push(`<a data-locate="tower" href="#tower?root=${encodeURIComponent(n.name)}">Build tower</a>`);
  links.push(foundations.link(n.name,'Foundations'));
  return links.length?`<p class="locations">${links.join(' · ')}</p>`:''
 }

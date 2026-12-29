@@ -1,7 +1,7 @@
 # Physlib Extensions
 
 Explore eight Lean physics libraries in the [project site](https://tonyxtyan.github.io/physlib_Extensions/)
-and six of them in the [theorem map](https://tonyxtyan.github.io/physlib_Extensions/map/). The libraries own their Lean
+and six of them in the [theorem explorer](https://tonyxtyan.github.io/physlib_Extensions/explorer/). The libraries own their Lean
 builds and reference manuals. This repository publishes a static snapshot of their relationships.
 
 ## Local checks
@@ -19,7 +19,7 @@ between current branches.
 
 ## The Tower
 
-`site/map/tower.js` draws a theorem standing on the results it uses, at `#map/tower?root=<Lean name>`.
+`site/explorer/tower.js` draws a theorem standing on the results it uses, at `#tower?root=<Lean name>`.
 `tower-core.js` holds what does not need a page: which results to show, where they stand and how they
 fall. A post joins a result to each result it needs. It is left out where a chain of other posts already
 implies the use, and dashed where the use passes through results that are not shown. Falling pieces break when a blow
@@ -27,7 +27,7 @@ brings them more energy per unit of mass than `TOUGH * SIZE / d`, so larger piec
 break keeps mass and momentum. Pieces can break again, and sooner where a blow cracked them.
 
 The rigid bodies come from [Rapier](https://rapier.rs) 0.36.1, a physics engine in Rust. `tower-physics/` wraps it in a
-few plain functions and compiles it to `site/map/vendor/tower-physics.wasm`; run `tower-physics/build.sh` after a change
+few plain functions and compiles it to `site/explorer/vendor/tower-physics.wasm`; run `tower-physics/build.sh` after a change
 there, and commit both. The **Tower physics** workflow then builds it again and compares. `tower-physics.js` calls it. A browser that cannot run it, or has not fetched it yet, uses Box2D
 through [planck.js](https://github.com/piqnt/planck.js) 1.4.2 (MIT licence, in `vendor/planck.min.js`) and
 `tower-planck.js`, which has the same functions. What breaks, and what a lost support brings down, is decided in
@@ -50,7 +50,8 @@ tall and to have several separate routes from the top to the ground; check their
 
 The **Physlib Extensions Pages** workflow checks pull requests and pushes to `main`.
 Only a manual run from `main` uploads and deploys `site/` through GitHub Pages.
-The artifact root contains `index.html` and `map/`. GitHub supplies the `/physlib_Extensions/` prefix.
+The artifact root contains `index.html`, `explorer/` and `map/`. GitHub supplies the `/physlib_Extensions/` prefix.
+The explorer used to be at `map/`, which now only sends old links on. Links with `#map/` in them still open the same view.
 
 For the first release, check both public pages and a saved result before redirecting the old
 `/lean/` and `/lean/map/` routes. Preserve the query string and fragment. The map keeps the
@@ -61,13 +62,13 @@ same browser storage keys on `tonyxtyan.github.io`.
 The original [portfolio pages](https://github.com/TonyXTYan/TonyXTYan.github.io/tree/e9adbeccf02e2e6818f9594f481c348e2114d03b/lean)
 and [bookmark tests](https://github.com/TonyXTYan/TonyXTYan.github.io/blob/e9adbeccf02e2e6818f9594f481c348e2114d03b/tests/theorem-map.test.cjs)
 came from portfolio commit `e9adbec`. The landing page lists all eight libraries. The map footer and
-`site/map/data/index.json` record the source revisions of the six on the map.
+`site/explorer/data/index.json` record the source revisions of the six on the map.
 [physlib_ClassicalMechanics](https://github.com/TonyXTYan/physlib_ClassicalMechanics) and
 [physlib_MathematicalPhysics](https://github.com/TonyXTYan/physlib_MathematicalPhysics) are newer than the snapshot and
 join the map when its data is next made.
 
-Keep the files under `site/map/data/` together. Positions, edges, traces and records depend on
-the same declaration order. Keep the licences and acknowledgements in `site/map/notices/`.
+Keep the files under `site/explorer/data/` together. Positions, edges, traces and records depend on
+the same declaration order. Keep the licences and acknowledgements in `site/explorer/notices/`.
 The separate `site/map/data.json` is the earlier four-library export, retained for readers and
 bookmark tests. The portfolio's legacy generator produces only that format. This workflow
 does not regenerate the six-library snapshot.

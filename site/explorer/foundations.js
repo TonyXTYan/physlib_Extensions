@@ -21,7 +21,7 @@ const foundations={
   return '?root='+encodeURIComponent(root)+(to?'&to='+encodeURIComponent(to):'')
  },
  link(root,label){
-  return `<a href="#map/foundations${esc(this.query(root,''))}" data-base="${esc(root)}">${esc(label)}</a>`
+  return `<a href="#foundations${esc(this.query(root,''))}" data-base="${esc(root)}">${esc(label)}</a>`
  },
  open(name,to='',push=true){
   this.root=name||this.examples[0][0];this.to=to;
@@ -79,7 +79,7 @@ const foundations={
  async render(page){
   if(!this.root)return flow.render(page);
   const samples=this.examples.map(([n,label])=>n===this.root?`<b>${label}</b>`:this.link(n,label)).join(' · ');
-  page.innerHTML=`<div id="foundations"><p class="f-views"><a href="#map/foundations${esc(flow.query())}" data-flow-back>Library connections</a> · <b>Trace one result</b></p><p class="f-examples">Try ${samples}</p>
+  page.innerHTML=`<div id="foundations"><p class="f-views"><a href="#foundations${esc(flow.query())}" data-flow-back>Library connections</a> · <b>Trace one result</b></p><p class="f-examples">Try ${samples}</p>
    <div id="f-body"><p role="status">Loading compiled dependencies…</p></div></div>`;
   const box=el('f-body');
   try{
@@ -96,7 +96,7 @@ const foundations={
    const n=nodes[idx.get(this.root)];
    box.innerHTML=`<h2>${esc(n?.name||'Result unavailable')}</h2>
     <p class="text">${n?'This entry is outside the combined Lean build. Its upstream dependencies are unknown here.':'No compiled declaration was found under this name.'} Choose an example above or search for another result.</p>
-    ${n?`<p><a href="#map?result=${encodeURIComponent(n.name)}" data-foundation="grid">Read the indexed result</a></p>`:''}`;
+    ${n?`<p><a href="#grid?result=${encodeURIComponent(n.name)}" data-foundation="grid">Read the indexed result</a></p>`:''}`;
    return
   }
   if(this.tree?.root!==root)this.walk(root);
@@ -110,7 +110,7 @@ const foundations={
    <p>Four entries reach axioms that Lean’s imported axiom table omits. See ${this.differing.map(n=>this.link(n,n)).join(', ')}. The <a href="data/VerifyAudit.lean" download>Lean check</a> compares both reports using an adaptation of Lean’s <a href="https://github.com/leanprover/lean4/blob/611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9/src/Lean/Util/CollectAxioms.lean">axiom collector</a> (<a href="notices/Apache-2.0.txt">Apache 2.0</a>).</p></details>`;
   const source=this.libs[root.lib];
   box.innerHTML=`<div class="f-title"><div><h2>${esc(root.name)}</h2>
-   <small>${esc(source.name)} · ${esc(kindLabel(root.kind))} · ${this.source(root)}${idx.has(root.name)?` · <a href="#map?result=${encodeURIComponent(root.name)}" data-foundation="grid">Show on grid</a>`:''} · ${action('copylink','Copy link')}${total?'<span class="f-jump"> · <button class="textlink" data-foundation="path">View path</button></span>':''}</small></div>
+   <small>${esc(source.name)} · ${esc(kindLabel(root.kind))} · ${this.source(root)}${idx.has(root.name)?` · <a href="#grid?result=${encodeURIComponent(root.name)}" data-foundation="grid">Show on grid</a>`:''} · ${action('copylink','Copy link')}${total?'<span class="f-jump"> · <button class="textlink" data-foundation="path">View path</button></span>':''}</small></div>
    <p><b>${fmt(counts.get(-1)[1])}</b> one step away · <b>${fmt(total)}</b> in total</p></div>
    ${this.audit(root.name)}
    ${total?`<div class="f-columns">

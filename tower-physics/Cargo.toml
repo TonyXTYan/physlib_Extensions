@@ -3,7 +3,7 @@ name = "tower-physics"
 version = "0.1.0"
 edition = "2024"
 license = "Apache-2.0"
-description = "Rigid bodies for the theorem map's Tower, from Rapier, compiled to WebAssembly"
+description = "Rigid bodies for the theorem explorer's Tower, from Rapier, compiled to WebAssembly"
 publish = false
 
 [lib]

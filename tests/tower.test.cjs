@@ -4,12 +4,12 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
-const map = path.join(__dirname, '../site/map');
+const map = path.join(__dirname, '../site/explorer');
 const read = file => fs.readFileSync(path.join(map, file), 'utf8');
-const core = require('../site/map/tower-core.js');
-const planck = require('../site/map/vendor/planck.min.js');
-const towerPlanck = require('../site/map/tower-planck.js');
-const towerPhysics = require('../site/map/tower-physics.js');
+const core = require('../site/explorer/tower-core.js');
+const planck = require('../site/explorer/vendor/planck.min.js');
+const towerPlanck = require('../site/explorer/tower-planck.js');
+const towerPhysics = require('../site/explorer/tower-physics.js');
 const wasm = () => fs.readFileSync(path.join(map, 'vendor/tower-physics.wasm'));
 const data = JSON.parse(read('data/index.json'));
 
