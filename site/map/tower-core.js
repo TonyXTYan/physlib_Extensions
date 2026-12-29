@@ -267,7 +267,7 @@ function world(P,plan,opt={}){
   const loose=opt.loose?opt.loose(s,kind):true;
   const b=w.createBody({type:loose?'dynamic':'static',position:V(s.x,s.y),linearDamping:0,angularDamping:.02});
   b.createFixture({shape:new P.Box((s.w/2-.05)/UNIT,s.h/2/UNIT,new P.Vec2(0,0),0),density:1,friction:.45,restitution:.06});
-  const part={kind,s,b,loose,home:{x:s.x,y:s.y},poly:box(s),mid:{x:0,y:0},worn:0};b.setUserData(part);parts.push(part);return part
+  const part={kind,s,b,loose,home:{x:s.x,y:s.y},poly:box(s),mid:{x:0,y:0},reach:Math.hypot(s.w,s.h)/2,worn:0};b.setUserData(part);parts.push(part);return part
  };
  for(const s of plan.slabs)if(!opt.gone||!opt.gone.has(s.id))slab.set(s.id,add(s,'slab'));
  for(const p of plan.posts)if(!opt.gone||!opt.gone.has(p.user)){const q=add(p,'post');q.behind=new Set(p.behind)}
@@ -287,7 +287,7 @@ function world(P,plan,opt={}){
   const js=hit.normalImpulses;let J=0;for(const j of js)J+=j||0;if(J<.02)return;
   const A=c.getFixtureA().getBody(),B=c.getFixtureB().getBody(),a=A.getUserData(),b=B.getUserData();
   // Most contacts only carry weight. Leave them out before the costly part.
-  const most=q=>q?.loose?Math.hypot(q.vx,q.vy)+Math.abs(q.va)*q.s.w/UNIT:0;if(most(a)+most(b)<1)return;
+  const most=q=>q?.loose?Math.hypot(q.vx,q.vy)+Math.abs(q.va)*q.reach/UNIT:0;if(most(a)+most(b)<1)return;
   const m=c.getWorldManifold(null);if(!m||!m.points.length)return;
   const at={x:0,y:0};let J1=0;m.points.forEach((q,k)=>{const j=js[k]||0;if(!q||!j)return;at.x+=q.x*j;at.y+=q.y*j;J1+=j});if(!J1)return;
   at.x/=J1;at.y/=J1;
@@ -324,7 +324,7 @@ function world(P,plan,opt={}){
    const body=w.createBody({type:'dynamic',position:where,angle:turn,angularDamping:.02});
    body.createFixture({shape:new P.Polygon(cell.map(p=>new P.Vec2((p.x-mid.x)/UNIT,(p.y-mid.y)/UNIT))),density:1,friction:.55,restitution:.08});
    body.setLinearVelocity(v);body.setAngularVelocity(spin);
-   const part={kind:q.kind,s:q.s,b:body,loose:true,home:q.home,poly:cell,mid,worn:CRACKED*Math.exp(-Math.hypot(mid.x-at.x,mid.y-at.y)/d),shard:true,age:(q.age||0)+1,behind:q.behind,front:q.front,own:q.own};
+   const part={kind:q.kind,s:q.s,b:body,loose:true,home:q.home,poly:cell,mid,reach:Math.max(...cell.map(p=>Math.hypot(p.x-mid.x,p.y-mid.y))),worn:CRACKED*Math.exp(-Math.hypot(mid.x-at.x,mid.y-at.y)/d),shard:true,age:(q.age||0)+1,behind:q.behind,front:q.front,own:q.own};
    body.setUserData(part);parts.push(part);q.bits.push(part)
   }
   // Chips fly from the blow on plain parabolas, too light to push anything.

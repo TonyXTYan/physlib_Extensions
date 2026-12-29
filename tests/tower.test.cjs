@@ -222,6 +222,15 @@ test('a low drop leaves a block whole, a high one breaks it, and mass and moment
   assert.ok(energy() < e * 1.001, 'a break releases no energy');
 });
 
+test('a tall post that only turns still breaks where its end strikes the ground', () => {
+  const w = 16, h = 382, lean = 1.2, foot = Math.abs(Math.cos(lean)) * h / 2 + Math.sin(lean) * w / 2;
+  const plan = { slabs: [], posts: [{ user: 2, used: 1, x: 0, y: foot + .2, w, h, behind: [] }] };
+  const sim = world(planck, plan, { breaks: true }), post = sim.parts[0];
+  post.b.setAngle(lean); post.b.setAngularVelocity(-3);
+  for (let k = 0; k < 6 && !sim.broken.length; k++) sim.step(1 / 60);
+  assert.ok(post.worn > 1 && sim.broken.length > 0, 'worn ' + post.worn);
+});
+
 test('the same pull breaks the same way each time', () => {
   const t = presets[1], links = supports(nodes, t.shown), plan = layout(t.shown, links.edges, WIDE);
   const run = () => { const sim = collapse(planck, plan, t.shown, idx.get(t.pull), links.below, { wall: 545, auto: 1 }); for (let k = 0; k < 120; k++) sim.step(1 / 60); return sim.parts.map(q => q.gone ? 0 : Math.round(sim.pose(q).x * 100)); };
