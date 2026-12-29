@@ -56,7 +56,8 @@ function page(width = 1100, { still = false } = {}) {
   const event = extra => ({ button: 0, pointerId: 1, pointerType: 'mouse', preventDefault() {}, stopPropagation() {}, ...extra });
   return {
     context, tower, view: tower.view, element,
-    frames(k, ms = 1000 / 60) { while (k-- && queue.length) { clock += ms; const now = queue; queue = []; now.forEach(f => f(clock)); } return queue.length; },
+    // The clock here stands still while the physics runs, so hold the pieces to an ordinary number.
+    frames(k, ms = 1000 / 60, most = 320) { while (k-- && queue.length) { tower.view.room = Math.min(tower.view.room, most); clock += ms; const now = queue; queue = []; now.forEach(f => f(clock)); } return queue.length; },
     where(i) { const v = tower.view, s = v.plan.slabs.find(b => b.id === i); return { clientX: v.w / 2 + v.panX + s.x * v.z, clientY: v.h - 26 - s.y * v.z }; },
     send(type, extra) { canvas.on[type](event(extra)); },
     key(k) { tower.key(event({ key: k })); }
@@ -325,15 +326,65 @@ test('after a pull the table counts only what can still fall', () => {
   assert.ok(view.standing.some(i => core.falls(view.uses.below, view.shown, i).length > core.falls(view.uses.below, view.standing, i).length));
 });
 
-test('where the page cannot keep up, fewer pieces are made', () => {
-  const run = ms => {
-    const p = page(), { view, tower } = p; let most = 0;
-    tower.show(); tower.pull(idx.get(presets[0].pull));
-    for (let t = 0; t < 2200 && view.sim; t += Math.min(ms, 34)) { p.frames(1, ms); if (view.sim) most = Math.max(most, view.sim.world.getBodyCount()); }
-    return most;
+test('there are as many pieces as the computer can move, and what it managed is remembered', () => {
+  // `ms` between pictures, and `each` ms of physics for one piece.
+  const run = (ms, each) => {
+    const p = page(), { view, tower, context } = p; let most = 0;
+    tower.show();
+    const pull = () => {
+      tower.pull(idx.get(presets[0].pull));
+      const take = view.sim.take; view.sim.take = m => take({ ...m, cost: m.bodies * each });
+      for (let t = 0; t < 2000 && view.sim; t += Math.min(ms, 34)) { p.frames(1, ms, Infinity); if (view.sim) most = Math.max(most, view.sim.bodies); }
+    };
+    pull(); return { most, room: view.room };
   };
-  const fast = run(1000 / 60), slow = run(60);
-  assert.ok(fast > 200 && slow < fast * .8, slow + ' against ' + fast);
+  const quick = run(1000 / 60, .001), heavy = run(1000 / 60, .06), late = run(45, .001);
+  assert.ok(quick.most > 450, 'quick ' + quick.most); assert.ok(quick.room > 1000);
+  assert.ok(heavy.most < quick.most * .7, 'heavy ' + heavy.most); assert.ok(late.most < quick.most * .7, 'late ' + late.most);
+  assert.ok(heavy.room < 320 && late.room < 320);
+});
+
+test('the physics runs in a worker, and in the page where there is none', async () => {
+  const run = async broken => {
+    const p = page(), { view, tower, context } = p, mail = [];
+    const planckHere = context.planck; let ended = false, worker;
+    context.setTimeout = () => 0; context.clearTimeout = () => {};
+    context.Worker = function (file) {
+      worker = this;
+      const post = data => mail.push(() => { if (!ended) this.onmessage({ data }); });
+      const inside = { postMessage: post, performance, importScripts: (...f) => { for (const k of f) if (k.includes('planck')) inside.planck = planckHere; else vm.runInContext(read(k), inside); } };
+      vm.createContext(inside);
+      this.postMessage = m => mail.push(() => inside.onmessage({ data: structuredClone(m) }));
+      this.terminate = () => { ended = true; };
+      if (broken) mail.push(() => this.onerror({}));
+      else vm.runInContext(read(file), inside);
+    };
+    const deliver = async () => { while (mail.length) mail.shift()(); for (let k = 0; k < 5; k++) await null; };
+    tower.show();
+    tower.pull(idx.get(presets[0].pull)); // nothing to run it yet, so it is immediate
+    assert.equal(view.sim, null); tower.undo();
+    await deliver();
+    tower.pull(idx.get(presets[0].pull));
+    assert.ok(view.sim);
+    // Whole pictures from the first one on, also before the worker has answered.
+    assert.equal([...view.sim.now.at].filter(x => x === x).length, 3 * view.sim.parts.filter(q => q.loose).length);
+    for (let k = 0; k < 70; k++) { p.frames(1); await deliver(); }
+    assert.ok(view.sim.bodies > 60 && view.sim.out);
+    assert.equal(view.sim.now.at.length, 3 * view.sim.parts.length);
+    if (!broken) {
+      // Late answers do not hold up the page, and a worker that stops is replaced.
+      const time = view.sim.time; p.frames(3); assert.equal(view.sim.time, time);
+      await deliver();
+      worker.onerror({}); assert.equal(view.sim, null); assert.ok(ended);
+      tower.reset(); for (let k = 0; k < 200 && view.back; k++) p.frames(1);
+      tower.pull(idx.get(presets[0].pull)); p.frames(1); assert.ok(view.sim.time > 0, 'goes on in the page');
+    }
+    for (let k = 0; k < 400 && view.sim; k++) { p.frames(1); await deliver(); }
+    assert.equal(view.sim, null);
+    assert.match(view.last, /It broke into [\d,]+ pieces\.$/);
+    return view;
+  };
+  for (const broken of [false, true]) { const view = await run(broken); assert.equal(view.standing.length, view.shown.length - goes(presets[0])); }
 });
 
 test('nothing sinks through the ground, or out past the walls', () => {

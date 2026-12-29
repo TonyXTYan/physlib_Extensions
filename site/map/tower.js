@@ -36,12 +36,12 @@ const TOWERS=[
   names:{"PhyslibStatisticalMechanics.IsDiscrete.mathematicalPartitionFunction_eq":"Sum over states","PhyslibStatisticalMechanics.IsDiscrete.partitionFunction_eq":"Partition function with h","PhyslibStatisticalMechanics.IsDiscrete.probability_eq_gibbs":"Boltzmann’s weights","PhyslibStatisticalMechanics.partitionSum":"Z","PhyslibStatisticalMechanics.gibbs":"Gibbs weights","PhyslibStatisticalMechanics.negMulLog_le":"A bound on −q log q","PhyslibStatisticalMechanics.summable_entropy":"The entropy is finite","PhyslibStatisticalMechanics.entropy_le_mean_add_log":"Gibbs’ inequality","PhyslibStatisticalMechanics.eq_gibbs_of_mean_add_log_le":"When it is an equality","PhyslibStatisticalMechanics.PhotonMode.minimum":"Light at a temperature","PhyslibStatisticalMechanics.IsDiscrete.freeEnergy_probability":"⟨E⟩ − TS = −kT log Z","PhyslibStatisticalMechanics.IsDiscrete.helmholtzFreeEnergy_le":"Lowest free energy","PhyslibStatisticalMechanics.IsDiscrete.eq_probability_of_freeEnergy_le":"No other is as low"}}
 ];
 const tower=(()=>{
-const C=towerCore,HEADROOM=34,GROUND=26,CLEAR=30,SLOW=26,PALE='#f1f4f9',INK='#455469',FONT='"Times New Roman",Times,serif';
+const C=towerCore,HEADROOM=34,GROUND=26,CLEAR=30,PALE='#f1f4f9',INK='#455469',FONT='"Times New Roman",Times,serif';
 const v={
  root:'',missing:'',preset:null,tops:[],shown:[],standing:[],past:[],plan:null,uses:null,no:new Map(),
- target:-1,hover:-1,z:1,zoom:1,panX:0,w:0,h:0,sim:null,film:null,back:null,fade:0,raf:0,down:null,drawn:false
+ target:-1,hover:-1,z:1,zoom:1,panX:0,w:0,h:0,sim:null,film:null,back:null,fade:0,raf:0,down:null,room:0,late:0,load:0
 };
-let canvas,ctx,engine=null;
+let canvas,ctx,ask=null,loading=null,films=0;
 const byName=name=>idx.has(name)?idx.get(name):-1;
 const active=()=>state.layout==='tower'&&state.view==='map'&&state.method!=='list';
 const calm=()=>!!motion.media?.matches||el('motion')?.value==='off';
@@ -121,15 +121,37 @@ function note(i){
 
 // ---- Pulling -----------------------------------------------------------------
 const willFall=i=>C.falls(v.uses.below,v.standing,i);
+// The physics runs in a worker where the browser allows one, and otherwise in the page.
+// `ask` sends it a message once it is ready; `hear` takes what it answers.
+const hear=m=>{if(v.sim?.id===m.id){v.sim.busy=false;v.sim.take(m)}};
 function load(){
- if(typeof planck!=='undefined')return Promise.resolve(engine=planck);
- return engine||(engine=new Promise((yes,no)=>{
+ return loading||(loading=(typeof Worker==='function'?apart().catch(inPage):inPage()).catch(e=>{loading=null;throw e}))
+}
+function apart(){
+ return new Promise((yes,no)=>{
+  const w=new Worker('tower-worker.js'),late=setTimeout(()=>fail(),8000);
+  const fail=()=>{
+   clearTimeout(late);w.terminate();if(!ask)return no(Error('tower-worker.js'));
+   // It stopped later on: finish what was falling, and go on in the page.
+   ask=null;settle();refresh();loading=inPage();loading.catch(()=>{loading=null})
+  };
+  w.onerror=e=>{e.preventDefault?.();fail()};
+  w.onmessage=e=>{
+   if(e.data!=='ready')return hear(e.data);
+   clearTimeout(late);ask=m=>w.postMessage(m);yes()
+  }
+ })
+}
+function inPage(){
+ const start=()=>{ask=C.serve(planck,hear)};
+ if(typeof planck!=='undefined'){start();return Promise.resolve()}
+ return new Promise((yes,no)=>{
   const s=document.createElement('script');s.src='vendor/planck.min.js';
-  s.onload=()=>yes(engine=planck);s.onerror=()=>{engine=null;no(Error('planck.min.js'))};document.head.append(s)
- }))
+  s.onload=()=>{start();yes()};s.onerror=()=>no(Error('planck.min.js'));document.head.append(s)
+ })
 }
 // Nothing falls on screen if the reader asked for less motion, or the physics did not load.
-const still=()=>calm()||typeof planck==='undefined';
+const still=()=>calm()||!ask;
 const canPull=(i=v.target)=>i>=0&&v.standing.includes(i)&&!v.back&&!(v.sim&&!v.sim.out);
 function pull(i,grip=null){
  if(!canPull(i))return false;
@@ -137,8 +159,10 @@ function pull(i,grip=null){
  v.target=i;
  if(still()){commit(i);v.past[v.past.length-1].film=null;refresh();return true}
  const s=v.plan.slabs.find(q=>q.id===i),side=s.x<0?-1:1,edge=v.w/2/v.z-4;
- v.sim=C.collapse(planck,v.plan,v.standing,i,v.uses.below,{wall:Math.max(edge,v.plan.width/2+20),grip,auto:grip?0:side,most:narrow()?220:320});
- v.sim.reel=[];v.fade=0;v.film=v.sim;
+ const sim=v.sim=C.film(v.plan,v.standing.slice(),i,new Set(willFall(i))),id=sim.id=++films;
+ v.room||=narrow()?220:320;v.fade=0;
+ sim.drag=(x,y)=>{sim.tug={x,y}};sim.release=()=>{sim.tug=null;ask?.({act:'release',id})};
+ ask({act:'pull',id,plan:v.plan,standing:v.standing,pulled:i,below:v.uses.below,opt:{wall:Math.max(edge,v.plan.width/2+20),grip,auto:grip?0:side,most:v.room}});
  if(!grip)commit(i);
  refresh();if(!grip)follow();run();return true
 }
@@ -164,6 +188,9 @@ function say(i,fell){
 function settle(){
  cancelAnimationFrame(v.raf);v.raf=0;
  if(v.sim&&v.down?.tug)v.down=null;
+ if(v.sim)ask?.({act:'end',id:v.sim.id});
+ // Pictures of the pieces take room, and can be drawn again if the reader goes back.
+ for(const f of [v.sim,v.back?.film])if(f){f.atlas=null;for(const q of f.parts)q.art=null}
  v.sim=null;v.back=null;v.fade=0
 }
 function stop(){settle();v.last='';v.down=null}
@@ -180,20 +207,36 @@ function reset(){
  if(v.past.length===1){undo();return}
  settle();v.last='';v.past=[];v.standing=v.shown.slice();refresh()
 }
+// How many pieces there may be. Every computer gets as many as it can move: the limit rises
+// while new pictures come on time and the physics has time to spare, and drops when they come late.
+// What one collapse has shown about the computer, the next one starts from.
+let beat=16.7;
+function budget(gap){
+ const s=v.sim,least=narrow()?100:160,most=narrow()?700:2000,load=s.cost/beat;
+ // The time between pictures on this screen, from the shortest gaps seen.
+ beat=Math.max(6.9,Math.min(17.5,beat+(gap-beat)*(gap<beat?.2:.002)));
+ v.late+=(Math.min(gap,100)-v.late)*.1;v.load+=(load-v.load)*.1;
+ if(v.late>1.55*beat||v.load>.9)v.room=Math.max(least,Math.min(v.room,s.bodies*.9));
+ else if(v.load<.55&&v.late<1.25*beat)v.room=Math.min(most,v.room*1.03)
+}
+// Say how far it broke, once it has come to rest.
+function tally(s){
+ let n=0;for(let k=0;3*k<s.now.at.length;k++)if(s.parts[k].shard&&s.now.at[3*k]===s.now.at[3*k])n++;
+ if(n&&v.last&&!/pieces\.$/.test(v.last)){v.last+=' It broke into '+fmt(n)+' pieces.';line()}
+}
 function run(){
  if(v.raf)return;
- let then=performance.now(),slow=0;
+ let then=performance.now(),seen=then,owed=0;v.late=beat;v.load=0;
  const tick=now=>{
-  // Where the page cannot keep up, stop making more pieces.
-  slow+=(Math.min(now-then,100)-slow)*.1;if(v.sim&&slow>SLOW)v.sim.most=Math.min(v.sim.most,Math.max(100,v.sim.world.getBodyCount()));
   const dt=Math.min(.034,(now-then)/1000)*pace();then=now;v.raf=0;
   if(v.sim){
-   const s=v.sim;s.step(dt);
-   if(s.reel.length<900){const f=s.parts.map(q=>q.loose&&!q.gone?s.pose(q):null);f.time=s.time;s.reel.push(f)}
+   const s=v.sim;owed=Math.min(.034,owed+dt);
+   if(!s.busy){s.busy=true;const step={act:'step',id:s.id,dt:owed,most:Math.round(v.room),tug:s.tug};owed=0;ask(step)}
+   if(s.fresh){s.fresh=false;budget(now-seen);seen=now}
    if(v.down?.tug&&s.out&&!v.down.done){v.down.done=true;commit(s.pulled);refresh()}
-   if(s.out&&!v.down?.tug&&(s.time>4.6||s.time>1.6&&s.still())){v.fade+=dt/.7;if(v.fade>=1){v.sim=null;v.fade=0;refresh()}}
+   if(s.out&&!v.down?.tug&&(s.time>4.6||s.time>1.6&&s.rest)){if(!v.fade)tally(s);v.fade+=dt/.7;if(v.fade>=1){settle();refresh()}}
   }else if(v.back){
-   v.back.at-=dt*60*3.2;if(v.back.at<=0)v.back=null
+   v.back.at-=dt*60*3.2;if(v.back.at<=0)settle()
   }
   paint();
   if(v.sim||v.back)v.raf=requestAnimationFrame(tick);else refresh()
@@ -253,23 +296,31 @@ function post(c,s,p,look,alpha=1){
 const span=p=>({y0:Math.min(...p.map(q=>q.y)),y1:Math.max(...p.map(q=>q.y))});
 const sheet=(w,h)=>{const s=document.createElement('canvas');s.width=Math.max(1,Math.ceil(w));s.height=Math.max(1,Math.ceil(h));return s};
 // A broken piece still shows its own part of the block's face, lettering included.
-// There can be hundreds, so each is drawn once and then only moved and turned.
-function piece(c,q,p,look,alpha){
- const key=[v.z,look.line,look.target].join();
- if(q.art?.key!==key)q.art=portrait(q,look,key);
- const {image,x,y,w,h}=q.art;
- c.save();c.globalAlpha=alpha;c.translate(X(p.x),Y(p.y));c.rotate(-p.rot);c.drawImage(image,x,y,w,h);c.restore()
+// There can be hundreds, so each is drawn once, on a sheet with many others, and then only moved and turned.
+function piece(c,q,film,x,y,rot,look,d){
+ const key=v.z+look.line+!!look.target;
+ if(q.art?.key!==key)q.art=portrait(q,look,key,film);
+ const a=q.art,k=d/a.fine,cos=Math.cos(rot)*k,sin=Math.sin(rot)*k,px=X(x)*d,py=Y(y)*d;
+ c.setTransform(cos,-sin,sin,cos,px,py);c.drawImage(a.image,a.sx,a.sy,a.w,a.h,a.x,a.y,a.w,a.h)
 }
-function portrait(q,look,key){
+const PAGE=1024;
+function slot(film,w,h){
+ if(w>PAGE||h>PAGE)return {image:sheet(w,h),x:0,y:0};
+ let a=film.atlas;
+ if(a&&a.x+w>PAGE){a.x=0;a.y+=a.row;a.row=0}
+ if(!a||a.y+h>PAGE)a=film.atlas={image:sheet(PAGE,PAGE),x:0,y:0,row:0};
+ const at={image:a.image,x:a.x,y:a.y};a.x+=w;a.row=Math.max(a.row,h);return at
+}
+function portrait(q,look,key,film){
  const z=v.z,fine=Math.max(2,Math.min(2.5,window.devicePixelRatio||1)),pts=q.poly.map(a=>({x:(a.x-q.mid.x)*z,y:-(a.y-q.mid.y)*z}));
- const xs=pts.map(a=>a.x),ys=pts.map(a=>a.y),x=Math.min(...xs)-2,y=Math.min(...ys)-2,w=Math.max(...xs)+2-x,h=Math.max(...ys)+2-y;
- const image=sheet(w*fine,h*fine),c=image.getContext('2d'),edge=()=>{c.beginPath();pts.forEach((a,k)=>k?c.lineTo(a.x,a.y):c.moveTo(a.x,a.y));c.closePath()};
- c.setTransform(fine,0,0,fine,-x*fine,-y*fine);
+ const xs=pts.map(a=>a.x),ys=pts.map(a=>a.y),x=Math.floor((Math.min(...xs)-2)*fine),y=Math.floor((Math.min(...ys)-2)*fine),w=Math.ceil((Math.max(...xs)+2)*fine)-x,h=Math.ceil((Math.max(...ys)+2)*fine)-y;
+ const at=slot(film,w,h),c=at.image.getContext('2d'),edge=()=>{c.beginPath();pts.forEach((a,k)=>k?c.lineTo(a.x,a.y):c.moveTo(a.x,a.y));c.closePath()};
+ c.setTransform(fine,0,0,fine,at.x-x,at.y-y);
  c.save();edge();c.clip();c.translate(-q.mid.x*z,q.mid.y*z);
  (q.kind==='slab'?slab:post)(c,q.s,null,{...look,target:false,part:span(q.poly)});
  c.restore();
  if(q.kind==='slab'||q.s.direct){c.strokeStyle=look.target?'#000':look.line;c.lineWidth=look.target?1.8:1.1*z;c.lineJoin='round';edge();c.stroke()}
- return {key,image,x,y,w:image.width/fine,h:image.height/fine}
+ return {key,fine,image:at.image,sx:at.x,sy:at.y,x,y,w,h}
 }
 function ghost(c,s){
  const z=v.z;c.save();c.translate(X(s.x),Y(s.y));c.setLineDash([2,4]);c.strokeStyle='#98a3b5';c.lineWidth=1;
@@ -328,16 +379,20 @@ function scene(c,film){
 }
 // What is falling, or being put back.
 function falling(c,film){
- const frame=v.back?film.reel[Math.max(0,Math.floor(v.back.at))]:null;
- const alpha=v.sim?1-Math.min(1,v.fade):1;
- for(const layer of ['post','slab','own'])film.parts.forEach((q,k)=>{
-  if(!q.loose||(q.own?'own':q.kind)!==layer)return;
-  const at=frame?frame[k]:q.gone?null:film.pose(q);if(!at)return;
-  const look=q.kind==='slab'?{...tint(q.s.id,film.fallen),target:!!q.own&&!v.back}:{line:INK,fill:'#fff'};
-  if(q.shard)piece(c,q,at,look,alpha);else (q.kind==='slab'?slab:post)(c,q.s,at,look,alpha)
- });
+ const {at,time}=v.back?film.reel[Math.max(0,Math.floor(v.back.at))]:film.now;
+ const alpha=v.sim?1-Math.min(1,v.fade):1,d=canvas.width/v.w,looks=new Map(),wood={line:INK,fill:'#fff'};
+ const look=q=>{if(q.kind!=='slab')return wood;let l=looks.get(q.s.id);if(!l)looks.set(q.s.id,l={...tint(q.s.id,film.fallen),target:!!q.own&&!v.back});return l};
+ for(const layer of ['post','slab','own']){
+  c.save();c.globalAlpha=alpha;
+  for(let k=0;3*k<at.length;k++){
+   const q=film.parts[k],x=at[3*k];if(x!==x||(q.own?'own':q.kind)!==layer)continue;
+   if(q.shard)piece(c,q,film,x,at[3*k+1],at[3*k+2],look(q),d);
+   else{c.setTransform(d,0,0,d,0,0);(q.kind==='slab'?slab:post)(c,q.s,{x,y:at[3*k+1],rot:at[3*k+2]},look(q),alpha)}
+  }
+  c.restore()
+ }
  c.save();c.globalAlpha=alpha;c.fillStyle=INK;
- for(const chip of film.chips){const q=film.chip(chip,frame?frame.time:film.time);if(q)c.fillRect(X(q.x)-chip.r*v.z,Y(q.y)-chip.r*v.z,2*chip.r*v.z,2*chip.r*v.z)}
+ for(const chip of film.chips){const q=C.chipAt(chip,time);if(q)c.fillRect(X(q.x)-chip.r*v.z,Y(q.y)-chip.r*v.z,2*chip.r*v.z,2*chip.r*v.z)}
  c.restore()
 }
 
@@ -418,7 +473,7 @@ function drawList(){
   :`<p class="towerlist"><b>Towers:</b> ${known.map(([t,k])=>t===p?`<b aria-current="true">${esc(t.title)}</b>`:`<a href="#map/tower?root=${encodeURIComponent(t.tops[0])}" data-tower="open:${k}">${esc(t.title)}</a>`).join('&nbsp;<span aria-hidden="true">·</span> ')}&nbsp;<span aria-hidden="true">·</span> ${find}</p>`)
   +(p?`<p class="towerwhy"><span>${esc(p.why)}</span> ${!v.no.has(byName(p.pull))?'':button('pull:'+byName(p.pull),'Pull '+v.no.get(byName(p.pull))+', '+esc(title(byName(p.pull))),!v.standing.includes(byName(p.pull)))}</p>`:'');
  el('towerdock').innerHTML=`<div class="towerbar"><p id="towerline" role="status"></p><div class="toweracts">${button('pull','Pull it out')}${button('undo','Undo')}${button('reset','Reset')}${button('read','Read statement')}${button('root','Build its own tower')}</div></div>
- <p class="towercaption"><b>Figure 1.</b> A post stands under a result for each result that it needs. A dashed post, or a number in brackets, leads through results that are not shown. <span class="above">Orange</span> blocks rest on the one you point at, and <span class="below">blue</span> blocks hold it up. The blocks fall under gravity as stone would, with one rule added: a proof needs all of its supports, so when one goes, the others go too. A falling block breaks where it is hit hard enough, after about a third of a storey of free fall for one of ordinary size. The pieces can break again. Larger ones break more easily than small ones, as in real stone, and cracked ones sooner still. What still stands never breaks, because a result does not depend on what rests on it.</p>
+ <p class="towercaption"><b>Figure 1.</b> A post stands under a result for each result that it needs. A dashed post, or a number in brackets, leads through results that are not shown. <span class="above">Orange</span> blocks rest on the one you point at, and <span class="below">blue</span> blocks hold it up. The blocks fall under gravity as stone would, with one rule added: a proof needs all of its supports, so when one goes, the others go too. A falling block breaks where it is hit hard enough, after about a third of a storey of free fall for one of ordinary size. The pieces can break again, into as many as your computer can move smoothly. Larger ones break more easily than small ones, as in real stone, and cracked ones sooner still. What still stands never breaks, because a result does not depend on what rests on it.</p>
  <div class="wide"><table class="towertable"><thead><tr><th class="num">No.</th><th>Result</th><th class="kind">Kind</th><th>Uses</th><th class="num">Falls with it</th></tr></thead><tbody></tbody></table></div>`;
  rows();line()
 }
@@ -502,7 +557,7 @@ function lift(){
  if(d.tug){
   v.sim?.release();
   // Let go too soon and the block goes back where it was.
-  if(v.sim&&!v.sim.out){v.back={film:v.sim,at:Math.max(0,v.sim.reel.length-1)};v.sim=null;run()}
+  if(v.sim&&!v.sim.out){const film=v.sim;settle();v.back={film,at:film.reel.length-1};run()}
   return
  }
  if(d.moved){
