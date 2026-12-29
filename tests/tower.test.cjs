@@ -275,4 +275,6 @@ test('the page loads the view, and the physics only when it is opened', () => {
   assert.doesNotMatch(html, /planck/);
   assert.match(read('vendor/planck.min.js').slice(0, 2500), /MIT license/);
   assert.match(read('proofs.js'), /\['tower','Tower'\]/);
+  // The dots of the other views must not be drawn over the tower while the tabs change.
+  assert.match(read('motion.js'), /chart=!el\('board'\)\.hidden&&state\.layout!=='tower'/);
 });
