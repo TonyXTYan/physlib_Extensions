@@ -9,13 +9,23 @@ builds and reference manuals. This repository publishes a static snapshot of the
 Use Node.js 22. The site needs no package installation, sibling checkouts or credentials.
 
 ```sh
-node --test tests/theorem-map.test.cjs
+node --test tests/theorem-map.test.cjs tests/tower.test.cjs
 python3 -m http.server 8000 --bind 127.0.0.1 --directory site
 ```
 
 Open <http://127.0.0.1:8000/>. Tests check links under the actual project prefix, the proof records,
 attribution files and bookmarks from earlier maps. They do not compile Lean or check compatibility
 between current branches.
+
+## The Tower
+
+`site/map/tower.js` draws a theorem standing on the results it uses, at `#map/tower?root=<Lean name>`.
+`tower-core.js` holds what does not need a page: which results to show, where they stand and how they
+fall. A post joins a result to each result it needs. It is left out where a chain of other posts already
+implies the use, and dashed where the use passes through results that are not shown. The rigid bodies
+come from Box2D, through [planck.js](https://github.com/piqnt/planck.js) 1.4.2 (MIT licence, kept in
+`vendor/planck.min.js`), which loads only when the Tower is opened. The towers offered first are the
+list `TOWERS` at the top of `tower.js`; check their Lean names when the snapshot changes.
 
 ## Deployment
 
