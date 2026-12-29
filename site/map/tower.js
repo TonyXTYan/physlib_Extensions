@@ -299,7 +299,9 @@ function resize(){
   list()
  }
  const pw=(v.plan?.width||600)+(w<560?14:36),ph=(v.plan?.height||260);
- v.z=Math.min(1,w/pw)*v.zoom;
+ // A tall tower shrinks a little on a wide screen, so that it and its buttons fit on one screen.
+ const tall=w<560?1:Math.max(.8,((window.innerHeight||900)-150)/(ph+HEADROOM+GROUND));
+ v.z=Math.min(1,w/pw,tall)*v.zoom;
  const roomy=document.body.classList.contains('expanded')?stage.clientHeight:0;
  v.h=Math.max(roomy||0,Math.ceil(ph*v.z+HEADROOM*Math.min(1,v.z)+GROUND));
  const most=Math.max(0,(pw*v.z-w)/2);v.panX=Math.max(-most,Math.min(most,v.panX));
@@ -333,7 +335,9 @@ function setup(){
   else if(act==='root'){if(v.target>=0)open(nodes[v.target].name,true)}
   else if(act==='find'){const q=el('q');q.focus();el('lookup').scrollIntoView({block:'nearest'})}
  };
- el('towerpick').addEventListener('click',click);el('towerdock').addEventListener('click',click);
+ el('towerpick').addEventListener('click',click);
+ el('towerpick').addEventListener('change',e=>{const t=TOWERS[e.target.value===''?-1:+e.target.value];if(t)open(t.tops[0],true)});
+el('towerdock').addEventListener('click',click);
  const over=e=>{const r=e.target.closest('tr[data-row]');const i=r?+r.dataset.row:-1;if(i!==v.hover&&!v.sim){v.hover=v.standing.includes(i)?i:-1;paint();line()}};
  el('towerdock').addEventListener('pointerover',over);el('towerdock').addEventListener('pointerleave',over);
  load().catch(()=>{});
@@ -342,7 +346,10 @@ function setup(){
 const button=(act,label,off=false)=>`<button type="button" data-tower="${act}" ${off?'disabled':''}>${label}</button>`;
 function list(){
  const p=v.preset;
- el('towerpick').innerHTML=`<p class="towerlist"><b>Towers:</b> ${TOWERS.map((t,k)=>byName(t.tops[0])<0?'':t===p?`<b aria-current="true">${esc(t.title)}</b>`:`<a href="#map/tower?root=${encodeURIComponent(t.tops[0])}" data-tower="open:${k}">${esc(t.title)}</a>`).filter(Boolean).join(' <span aria-hidden="true">·</span> ')} <span aria-hidden="true">·</span> <button type="button" class="textlink" data-tower="find">any other result</button></p>`
+ const known=TOWERS.map((t,k)=>[t,k]).filter(([t])=>byName(t.tops[0])>=0),find='<button type="button" class="textlink" data-tower="find">any other result</button>';
+ // On a phone the list would push the tower off the screen, so it becomes a menu.
+ el('towerpick').innerHTML=(narrow()?`<p class="towerlist"><label>Tower <select data-tower-pick>${p?'':`<option value="" selected>${esc(v.tops.length?title(v.tops[0]):'choose one')}</option>`}${known.map(([t,k])=>`<option value="${k}" ${t===p?'selected':''}>${esc(t.title)}</option>`).join('')}</select></label> or ${find}</p>`
+  :`<p class="towerlist"><b>Towers:</b> ${known.map(([t,k])=>t===p?`<b aria-current="true">${esc(t.title)}</b>`:`<a href="#map/tower?root=${encodeURIComponent(t.tops[0])}" data-tower="open:${k}">${esc(t.title)}</a>`).join('&nbsp;<span aria-hidden="true">·</span> ')}&nbsp;<span aria-hidden="true">·</span> ${find}</p>`)
   +(p?`<p class="towerwhy"><span>${esc(p.why)}</span> ${!v.no.has(byName(p.pull))?'':button('pull:'+byName(p.pull),'Pull '+v.no.get(byName(p.pull))+', '+esc(title(byName(p.pull))),!v.standing.includes(byName(p.pull)))}</p>`:'');
  el('towerdock').innerHTML=`<div class="towerbar"><p id="towerline" role="status"></p><div class="toweracts">${button('pull','Pull it out')}${button('undo','Undo')}${button('reset','Reset')}${button('read','Read statement')}${button('root','Build its own tower')}</div></div>
  <p class="towercaption"><b>Figure 1.</b> A post stands under a result for each result that it needs. A dashed post, or a number in brackets, leads through results that are not shown. <span class="above">Orange</span> blocks rest on the one you point at, and <span class="below">blue</span> blocks hold it up. The blocks fall under gravity as stone would, with one rule added: a proof needs all of its supports, so when one goes, the others go too.</p>
@@ -360,7 +367,7 @@ function rows(){
 function line(){
  const out=el('towerline');if(!out)return;
  const i=v.hover>=0?v.hover:v.target,on=i>=0&&v.standing.includes(i),drop=on?willFall(i).length-1:0;
- out.innerHTML=v.last&&!(on&&v.hover>=0)?esc(v.last):on?`<b>${v.no.get(i)} ${esc(title(i))}.</b> ${drop?'Pull it out and '+count(drop,'result falls','results fall')+' with it.':'Nothing here rests on it.'}`:v.shown.length>1?'Point at a block to see what rests on it. Click it, or drag it out, to pull it.':v.shown.length?'This result uses nothing else in the index, so it stands alone.':'';
+ out.innerHTML=v.last&&!(on&&v.hover>=0)?esc(v.last):on?`<b>${v.no.get(i)} ${esc(title(i))}.</b> ${drop?'Pull it out and '+count(drop,'result falls','results fall')+' with it.':'Nothing here rests on it.'}`:v.shown.length>1?(window.matchMedia?.('(hover: none)').matches?'Tap a block to see what rests on it. Tap it again, or drag it out, to pull it.':'Point at a block to see what rests on it. Click it, or drag it out, to pull it.'):v.shown.length?'This result uses nothing else in the index, so it stands alone.':'';
  const q=a=>el('towerdock').querySelector(`[data-tower="${a}"]`);
  if(!q('pull'))return;
  q('pull').disabled=!canPull();q('undo').disabled=q('reset').disabled=!v.past.length;
