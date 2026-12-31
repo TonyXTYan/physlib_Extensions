@@ -1,12 +1,12 @@
 /* What the view menu changes here. style.css is Academic in the light. */
 @import url('https://cdnjs.cloudflare.com/ajax/libs/lato-font/3.0.0/css/lato-font.min.css');
 @import url('https://cdnjs.cloudflare.com/ajax/libs/juliamono/0.051/juliamono.css');
-.masthead nav { margin-left:auto }
-.masthead.masthead>.look { height:28px; margin-left:0 }
+/* the circle has its own place at the top right, so that it stays there when the links take a second line */
+.masthead.masthead { position:relative; padding-right:40px }
+.masthead.masthead>.look { position:absolute; top:7px; right:0; height:28px; min-height:0 }
 @media (max-width:740px) {
- .masthead { position:relative }
- .masthead nav { margin-left:0 }
- .masthead.masthead>.look { position:absolute; top:4px; right:0 }
+ .masthead.masthead { padding-right:0 }
+ .masthead.masthead>.look { top:0 } /* above the links */
 }
 /* The maps are drawn on canvases in fixed colours for white paper. So in the dark the whole page is turned over, and
    the hues are turned back. The page stays "light" under that, and #eee comes out as #111. */
@@ -14,13 +14,14 @@
   background:#eee; filter:invert(1) hue-rotate(180deg);
   body { background:#eee }
 }
+@media (min-width:741px) { :root[data-look="modern"] .masthead>.look { top:10px } }
 /* Modern: the type, the colours and the bar of the library sites. The Tower's blocks keep Times. */
 :root[data-look="modern"] {
   --hair:#ddd; --wash:#f3f3f3; --rule:#ccc; --soft:#5c5c5c; --link:hsl(210 100% 30%);
   body { font-family:"Lato Medium",Lato,system-ui,sans-serif; line-height:1.45 }
   h1 { font-size:1.9rem; letter-spacing:0 }
   code,pre,.point-label { font-family:JuliaMono,monospace }
-  .masthead { min-height:3em; padding:0; align-items:center; border:0; background:#f8f8f8; box-shadow:0 0 0 100vmax #f8f8f8; clip-path:inset(0 -100vmax) }
+  .masthead { min-height:3em; padding-block:0; align-items:center; border:0; background:#f8f8f8; box-shadow:0 0 0 100vmax #f8f8f8; clip-path:inset(0 -100vmax) }
   a,a:visited,button.textlink,.cluster,.point-label,summary { color:var(--link); text-decoration:none }
   a:hover,button.textlink:hover,.cluster:hover,.point-label:hover { text-decoration:underline }
   button:not(.textlink,.look,.cluster,.point-label),select,.search,#tip,#hits,pre { border-color:#ccc; border-radius:5px }
