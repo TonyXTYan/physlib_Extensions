@@ -17,6 +17,13 @@ Open <http://127.0.0.1:8000/>. Tests check links under the actual project prefix
 attribution files and bookmarks from earlier maps. They do not compile Lean or check compatibility
 between current branches.
 
+## Two looks
+
+The circle at the top right of both pages opens a menu with the colours (System, Light, Dark) and the style (Modern,
+Academic). `site/view.js` is that menu, and the same file as `scripts/docs_site.js` in physlib_ColdAtoms. `site/look.css`
+and `site/explorer/look.css` have what a choice changes. In the dark the explorer is its light page turned over,
+because the maps are drawn in fixed colours.
+
 ## The Tower
 
 `site/explorer/tower.js` draws a theorem standing on the results it uses, at `#tower?root=<Lean name>`.

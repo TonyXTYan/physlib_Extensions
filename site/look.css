@@ -1,0 +1,37 @@
+/* The front page. Academic is the browser's own style, so it needs rules only for the dark. Modern has the type, the
+   colours and the bar of the library sites. view.js sets data-look and data-theme on <html>. */
+@import url('https://cdnjs.cloudflare.com/ajax/libs/lato-font/3.0.0/css/lato-font.min.css');
+@import url('https://cdnjs.cloudflare.com/ajax/libs/juliamono/0.051/juliamono.css');
+[data-view] { min-height: 40px; margin-block: 0; } /* room for the circle, before view.js puts it there */
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  body { background: #111; color: #e4e4e4; }
+  a:link { color: #8ab4f8; }
+  a:visited { color: #c9a2f2; }
+  svg[width="640"] { filter: invert(1) hue-rotate(180deg); } /* the diagram, drawn black on white */
+}
+:root[data-look="modern"] {
+  --ink: light-dark(#000, #eee); --back: light-dark(#fff, #171717); --bar: light-dark(#f8f8f8, #111010);
+  --line: light-dark(#ccc, #555); --fill: light-dark(#f3f3f3, #363333); --link: light-dark(hsl(210 100% 30%), #58a6ff);
+  scroll-padding-top: 4em;
+  * { box-sizing: border-box; }
+  body { max-width: 62em; margin: 0 auto; padding: 4em 1em; background: var(--back); color: var(--ink);
+    font: 17px/1.5 "Lato Medium", Lato, system-ui, sans-serif; }
+  h1, h2 { line-height: 1.25; }
+  h2 { margin-top: 2.2rem; }
+  a:link, a:visited { color: var(--link); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  [data-view] { position: fixed; z-index: 1; inset: 0 0 auto; height: 3em; margin: 0; padding: 0 1em; background: var(--bar); }
+  dl { margin: 0; }
+  dt { padding-top: .8em; border-top: 1px solid var(--line); font-size: 1.15em; }
+  dd { margin: .2em 0 .8em; }
+  dd > br:last-child, dd > br:nth-last-child(2) { display: none; }
+  code { padding: 1px 3px; font: 92% JuliaMono, monospace; background: var(--fill); border-radius: 5px; }
+  pre { padding: 1ex; font: 92%/1.5 JuliaMono, monospace; background: var(--fill); border-radius: 5px; }
+  table { border: 0; border-collapse: collapse; }
+  th, td { padding: .5em 1.4em .5em 0; border: 0; border-top: 1px solid var(--line); }
+  tr:first-child th { border-top: 0; }
+  hr { margin: 2em 0; border: 0; border-top: 1px solid var(--line); }
+  summary { cursor: pointer; }
+}
