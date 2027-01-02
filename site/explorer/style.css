@@ -124,7 +124,7 @@ canvas,#labels { position:absolute; inset:0; display:block; width:100%; height:1
 #graph.drag { cursor:grabbing !important }
 #overlay,#labels { pointer-events:none }
 .cluster,.point-label { position:absolute; pointer-events:auto; transform:translate(-50%,-50%); background:white; padding:3px 5px; line-height:1.15; max-width:32% }
-.cluster { font-size:1.0625rem; font-weight:bold }
+.cluster { font-size:1.0625rem; font-weight:bold; white-space:nowrap; max-width:none }
 .point-label { font: .8125rem monospace; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:min(47%,175px) }
 #tip { position:absolute; z-index:2; max-width:min(320px,92%); background:white; border:1px solid var(--rule); padding:8px 11px; line-height:1.32; pointer-events:none; overflow-wrap:anywhere }
 #tip .overline,#tip small { display:block; font-size:.88rem; color:var(--soft) }
@@ -290,7 +290,7 @@ dialog::backdrop { background:rgba(0,0,0,.2) }
 }
 @container (max-width:615px) {
  #stage { height:clamp(420px,64dvh,610px) }
- .cluster { font-size:.9375rem; max-width:44%; padding:3px 4px }
+ .cluster { font-size:.9375rem; padding:3px 4px }
  .maptools { column-gap:8px; justify-content:space-between; font-size:.93rem }
  .maptools .toolspace { display:none }
  #jump { width:11rem; max-width:55%; padding-left:6px }

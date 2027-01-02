@@ -12,11 +12,24 @@ const regions={
  16:{wide:[.383,.93,.06,.055],tall:[.53,.974,.1,.022],dot:3,rank:3,scale:1,links:100,ink:'#8fb55a',alpha:.55,above:true},
  17:{wide:[.655,.93,.05,.05],tall:[.47,.74,.08,.03],dot:3,rank:3,scale:1,links:100,ink:'#b08a72',alpha:.55,above:true}
 };
+// Where the names of the libraries go, from the measured size of each. A name stays inside the sides of the map.
+// The names of the small regions, which stand above them, go first. A name that would touch one already placed moves
+// up until it is clear.
+function placeNames(names,w){
+ const placed=[];
+ for(const n of names.slice().sort((a,b)=>b.above-a.above||b.y-a.y)){
+  const x=Math.max(n.w/2,Math.min(w-n.w/2,n.x));let y=n.y,hit;
+  while(hit=placed.find(p=>Math.abs(x-p.x)<(n.w+p.w)/2+4&&Math.abs(y-p.y)<(n.h+p.h)/2))y=hit.y-(n.h+hit.h)/2;
+  placed.push({...n,x,y})
+ }
+ return placed
+}
 class ExplorerGraph {
  constructor() {
   this.el=el('graph'); this.c=this.el.getContext('2d'); this.layer=el('overlay').getContext('2d');
   this.z=1;this.x=this.y=0;this.hover=null;this.pointers=new Map();this.focus=-1;this.shown=[];
   new ResizeObserver(()=>{if(!el('board').hidden)this.resize()}).observe(el('stage'));
+  document.fonts?.addEventListener?.('loadingdone',()=>this.place());
   const cv=this.el;gridSetup(this);
   cv.addEventListener('wheel',e=>{
     if(!e.shiftKey&&!document.body.classList.contains('expanded'))return;
@@ -245,16 +258,14 @@ class ExplorerGraph {
   el('less').disabled=z<=.45;el('more').disabled=z>=16;this.highlights()
  }
  labels(){
-  let content='',occ=[];
+  let content='',occ=[];const spots=this.spots=new Map();
   if(state.labels&&this.focus<0&&this.z<1.98){
    this.centres.forEach((p,g)=>{
     if(!state.libs.has(g)||!nodes.some(n=>n.active&&n.lib===g))return;
     const x=this.cx+this.x+(p.x-this.cx)*this.z,y=this.cy+this.y+(p.y-this.cy-(regions[g].above?p.ry+16/this.z:0))*this.z;
     if(x<-12||x>this.w+12||y<15||y>this.h-15)return;
-    let s=repos[g].name;
-    let size=Math.min(this.w*.236,(s.length*7.2+44)/2);
-    const hx=Math.max(size,Math.min(this.w-size,x));
-    content+=`<button class="cluster" style="left:${hx}px;top:${y}px;--dot:${colors[g]}" data-group="${g}" title="Zoom to ${s}">${s}</button>`
+    const s=repos[g].name;spots.set(g,{x,y,above:!!regions[g].above});
+    content+=`<button class="cluster" style="--dot:${colors[g]}" data-group="${g}" title="Zoom to ${s}">${s}</button>`
    })
   }else if(state.labels){
    for(let n of this.shown.slice().reverse()){
@@ -265,7 +276,12 @@ class ExplorerGraph {
     content+=`<button class="point-label" data-i="${n.i}" style="left:${x}px;top:${y}px">${esc(name)}</button>`;occ.push([x,y,hw])
    }
   }
-  el('labels').innerHTML=content
+  el('labels').innerHTML=content;this.place()
+ }
+ place(){
+  if(isGrid()||!this.spots?.size)return;
+  const names=[...el('labels').querySelectorAll('.cluster')].map(e=>({...this.spots.get(+e.dataset.group),w:e.offsetWidth,h:e.offsetHeight,e}));
+  for(const {e,x,y,h} of placeNames(names,this.w)){e.style.left=x+'px';e.style.top=y+'px';e.hidden=y<h/2}
  }
  highlights(){
   if(isGrid()){gridHighlight(this);return}

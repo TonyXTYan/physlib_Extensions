@@ -125,6 +125,34 @@ test('every library has results, a colour and a region of the network', () => {
   for (const [g] of data('positions')) assert.ok(libraries.includes(g));
 });
 
+test('the names on the network stay whole, inside the map and clear of each other', () => {
+  const network = read('network.js');
+  const regions = vm.runInNewContext('(' + network.match(/const regions=(\{[\s\S]*?\n\});/)[1] + ')');
+  const placeNames = vm.runInNewContext(network.match(/function placeNames[\s\S]*?\n\}/)[0] + '\nplaceNames');
+  assert.match(read('style.css'), /\.cluster \{[^}]*white-space:nowrap; max-width:none/);
+  // Widths in Liberation Sans Bold at 17px, wider than the fonts of either style, and the padding.
+  const widths = { 0: 95, 1: 166, 2: 132, 3: 76, 4: 172, 5: 147, 16: 165, 17: 177 };
+  assert.deepEqual(Object.keys(widths).map(Number), libraries);
+  for (let w = 288; w <= 1250; w += 6) for (let h = 420; h <= 992; h += 11) {
+    const small = w <= 615, layout = w / h < .91 ? 'tall' : 'wide', height = Math.max(180, h - 18);
+    const names = libraries.map(g => {
+      const [x, y, , ry] = regions[g][layout], above = !!regions[g].above;
+      return { g, above, x: w * x, y: 8 + height * (y - (above ? ry : 0)) - (above ? 16 : 0),
+        w: widths[g] * (small ? 15 / 17 : 1) + (small ? 8 : 10), h: small ? 24 : 26 };
+    });
+    const placed = placeNames(names, w), size = w + ' by ' + h;
+    assert.equal(placed.length, libraries.length);
+    placed.forEach((a, i) => {
+      const name = repos[a.g].name + ', ' + size;
+      assert.ok(a.x >= a.w / 2 && a.x <= w - a.w / 2 && a.y >= a.h / 2 && a.y <= h - a.h / 2, name);
+      for (const b of placed.slice(i + 1))
+        assert.ok(Math.abs(a.x - b.x) >= (a.w + b.w) / 2 || Math.abs(a.y - b.y) >= (a.h + b.h) / 2 - 1e-6, name);
+    });
+    // With room for all of them, every name keeps its place.
+    if (w >= 1200 && h >= 700) for (const [i, n] of names.entries()) assert.equal(placed.find(p => p.g === libraries[i]).y, n.y, size);
+  }
+});
+
 test('all local records, trace edges and upstream counts refer to the same declarations', () => {
   const {rows, modules: sources, kinds} = data('foundations');
   const ids = new Map(rows.map(([name], i) => [name, i]));
