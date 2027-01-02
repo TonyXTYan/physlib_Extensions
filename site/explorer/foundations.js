@@ -31,7 +31,7 @@ const foundations={
  },
  async load(){
   const data=await json('data/foundations.json');
-  this.libs=[...repos,...data.sources.map(([name,repo,rev,prefix])=>({name,repo,rev,prefix}))];
+  this.libs=repos;
   this.byName=new Map();
   this.items=data.rows.map(([name,m,line,k,out],i)=>{
    const [module,lib]=data.modules[m],kind=data.kinds[k];
@@ -104,9 +104,9 @@ const foundations={
   this.lib=-1;this.distance=0;this.limit=16;
   const total=counts.get(-1)[0];
   const about=`<details class="f-notes text"><summary>What counts as a dependency?</summary>
-   <p>Lean 4.36.0 recorded constant references in types, constructor signatures, proofs and definitions. The index includes implicit arguments and typeclass instances. A step follows a reference to the next displayed declaration, passing through private or generated helpers without a displayed entry. The source links use the revisions from the combined build.</p>
+   <p>Lean 4.36.0 recorded constant references in types, constructor signatures, proofs and definitions. The index includes implicit arguments and typeclass instances. A step follows a reference to the next displayed declaration, passing through private or generated helpers without a displayed entry. The source links use the revisions from these builds: one combined build for the first six libraries, and one for Classical Mechanics and Mathematical Physics with the same Physlib and Mathlib.</p>
    <p>Distance is the fewest displayed steps from the starting result. Shared dependencies count once, at their nearest distance. A path shows one way to reach a declaration. It does not establish that every proof needs that declaration.</p>
-   <p>Coverage includes 8,972 of the 8,980 map entries and their dependencies, for ${fmt(this.items.length)} displayed declarations in total. The other eight entries were outside the combined build. Only the part of each upstream library reached by these results is included.</p>
+   <p>Coverage includes ${fmt(nodes.filter(n=>this.byName.has(n.name)).length)} of the ${fmt(nodes.length)} map entries and their dependencies, for ${fmt(this.items.length)} displayed declarations in total. The other eight entries were outside the builds. Only the part of each upstream library reached by these results is included.</p>
    <p>Four entries reach axioms that Lean’s imported axiom table omits. See ${this.differing.map(n=>this.link(n,n)).join(', ')}. The <a href="data/VerifyAudit.lean" download>Lean check</a> compares both reports using an adaptation of Lean’s <a href="https://github.com/leanprover/lean4/blob/611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9/src/Lean/Util/CollectAxioms.lean">axiom collector</a> (<a href="notices/Apache-2.0.txt">Apache 2.0</a>).</p></details>`;
   const source=this.libs[root.lib];
   box.innerHTML=`<div class="f-title"><div><h2>${esc(root.name)}</h2>

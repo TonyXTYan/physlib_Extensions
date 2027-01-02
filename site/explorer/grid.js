@@ -73,7 +73,9 @@ function gridRows(g){
  }
  let levels=Math.max(0,...g.shown.map(n=>n.depth))+1;
  const rows=[];
- for(const [lib,areas] of byLib){
+ // External results come last, after every library of our own.
+ const order=[...byLib].sort(([a],[b])=>(a===6)-(b===6)||a-b);
+ for(const [lib,areas] of order){
   for(const [subject,items] of areas){
    const bins=Array.from({length:levels},()=>[]);
    for(const n of items)bins[n.depth].push(n);

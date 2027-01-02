@@ -1,4 +1,17 @@
 'use strict';
+// For each library ID: its region of the map (centre and radii as fractions, wide and tall),
+// the smallest dot and how much more a well-used result gets, the scale of the dots when zoomed out,
+// how many of its links are drawn, and their colour and opacity. A small region has its name above it.
+const regions={
+ 0:{wide:[.21,.355,.17,.284],tall:[.265,.22,.224,.176],dot:.68,rank:7.5,scale:.72,links:8,ink:'#719beb',alpha:.23},
+ 1:{wide:[.531,.393,.146,.256],tall:[.71,.31,.204,.163],dot:.99,rank:7,scale:.84,links:32,ink:'#987be7',alpha:.25},
+ 2:{wide:[.823,.284,.134,.21],tall:[.286,.57,.209,.143],dot:1.55,rank:6.3,scale:.85,links:79,ink:'#5ccab4',alpha:.33},
+ 3:{wide:[.815,.739,.139,.189],tall:[.733,.817,.194,.134],dot:2.18,rank:6.5,scale:.92,links:100,ink:'#ec9067',alpha:.4},
+ 4:{wide:[.233,.8,.125,.152],tall:[.251,.87,.16,.091],dot:2.78,rank:5,scale:.96,links:100,ink:'#e181ac',alpha:.48},
+ 5:{wide:[.519,.812,.117,.135],tall:[.74,.586,.159,.105],dot:3.77,rank:4.4,scale:1,links:100,ink:'#4daecf',alpha:.55},
+ 16:{wide:[.383,.93,.06,.055],tall:[.53,.974,.1,.022],dot:3,rank:3,scale:1,links:100,ink:'#8fb55a',alpha:.55,above:true},
+ 17:{wide:[.655,.93,.05,.05],tall:[.47,.74,.08,.03],dot:3,rank:3,scale:1,links:100,ink:'#b08a72',alpha:.55,above:true}
+};
 class ExplorerGraph {
  constructor() {
   this.el=el('graph'); this.c=this.el.getContext('2d'); this.layer=el('overlay').getContext('2d');
@@ -92,16 +105,17 @@ class ExplorerGraph {
   const w=this.w,h=this.h,portrait=w/h<.91,top=8,bottom=10;
   const height=Math.max(180,h-top-bottom);
   this.cx=w/2;this.cy=top+height/2;
-  const positions=portrait?[[.265,.22,.224,.176],[.71,.31,.204,.163],[.286,.57,.209,.143],[.733,.817,.194,.134],[.251,.87,.16,.091],[.74,.586,.159,.105]]:
-  [[.21,.355,.17,.284],[.531,.393,.146,.256],[.823,.284,.134,.21],[.815,.739,.139,.189],[.233,.8,.125,.152],[.519,.812,.117,.135]];
-  this.centres=positions.map(([a,b,c,d])=>({x:w*a,y:top+height*b,rx:w*c,ry:height*d}));
+  this.centres=new Map(libraries.map(id=>{
+   const [a,b,c,d]=regions[id][portrait?'tall':'wide'];
+   return [id,{x:w*a,y:top+height*b,rx:w*c,ry:height*d}]
+  }));
   this.base=Math.max(.72,Math.min(1.3,Math.sqrt(w*height/650000)));
   for(let n of nodes){
-   const [g,xx,yy,rank]=n.pos, ctr=this.centres[g];
+   const [g,xx,yy,rank]=n.pos, ctr=this.centres.get(g);
    n.bx=ctr.x+ctr.rx*xx/1000;n.by=ctr.y+ctr.ry*yy/1000;
    let strength=Math.min(1.3,Math.pow(14/(rank+11),.48));
    n.rad=n.ext?1.55+Math.min(3,Math.sqrt(n.inc.length)*.29):
-    [0.68,.99,1.55,2.18,2.78,3.77][g]+strength*[7.5,7,6.3,6.5,5,4.4][g]+.17*Math.sqrt(Math.min(24,n.inc.length));
+    regions[g].dot+strength*regions[g].rank+.17*Math.sqrt(Math.min(24,n.inc.length));
   }
   if(this.focus>=0)this.layoutFocus();
  }
@@ -143,7 +157,7 @@ class ExplorerGraph {
  group(g){
   if(this.focus>=0)this.setFocus(-1);
   if(isGrid()){const n=this.shown.find(n=>n.lib===g);if(n)revealCell(n);return}
-  const c=this.centres[g];this.z=Math.min(3.6,this.w/(2.37*c.rx),(this.h-10)/(2.35*c.ry));this.x=(this.cx-c.x)*this.z;this.y=(this.cy-c.y)*this.z;this.clearHover();this.draw()
+  const c=this.centres.get(g);this.z=Math.min(3.6,this.w/(2.37*c.rx),(this.h-10)/(2.35*c.ry));this.x=(this.cx-c.x)*this.z;this.y=(this.cy-c.y)*this.z;this.clearHover();this.draw()
  }
  centre(i){
   let n=nodes[i];if(this.focus>=0)this.setFocus(-1);
@@ -192,7 +206,7 @@ class ExplorerGraph {
   for(const n of nodes){
     n.active=focus?this.touching.has(n):n.visible;if(!n.active)continue;
     n.x=(n.bx-this.cx)*z+this.cx+this.x;n.y=(n.by-this.cy)*z+this.cy+this.y;
-    n.r=Math.min(18,n.rad*this.base*Math.pow(z,.52)*(focus||n.ext?1:Math.min(1,[.72,.84,.85,.92,.96,1][n.lib]+.11*(z-1))));
+    n.r=Math.min(18,n.rad*this.base*Math.pow(z,.52)*(focus||n.ext?1:Math.min(1,regions[n.lib].scale+.11*(z-1))));
     if(n.x>=-20&&n.x<=w+20&&n.y>=-20&&n.y<=h+20)shown.push(n);
   }
   let paths=new Map();
@@ -200,16 +214,16 @@ class ExplorerGraph {
     if(!a.active||!b.active||(focus&&a.i!==this.focus&&b.i!==this.focus))continue;
     if(Math.max(a.x,b.x)<0||Math.min(a.x,b.x)>w||Math.max(a.y,b.y)<0||Math.min(a.y,b.y)>h)continue;
     const cross=a.lib!==b.lib;
-    if(!cross&&!focus&&((a.i*13+b.i*23)%100)>[8,32,79,100,100,100][a.lib]*Math.max(1,z))continue;
+    if(!cross&&!focus&&((a.i*13+b.i*23)%100)>(regions[a.lib]?.links??100)*Math.max(1,z))continue;
     if(cross&&!focus&&((a.i*3+b.i*31)%53)>((a.lib===0||a.lib===3)?4:12)*Math.max(1,z))continue;
-    const key=focus?a.i===this.focus?8:9:cross?6:a.lib;
+    const key=focus?a.i===this.focus?'below':'above':cross?'cross':a.lib;
     if(!paths.has(key))paths.set(key,new Path2D());
     this.path(paths.get(key),a,b);
   }
-  const lc=['#719beb','#987be7','#5ccab4','#ec9067','#e181ac','#4daecf','#9eabc0','#9eabc0','#1d4ed8','#c2410c'];
+  const inks={cross:{ink:'#9eabc0',alpha:.35},below:{ink:'#1d4ed8'},above:{ink:'#c2410c'},...regions};
   for(let [i,p] of paths){
     c.lineWidth=(focus?1.1:.79)*Math.min(2,Math.sqrt(z));
-    c.globalAlpha=focus?.64:Math.min(.67,[.23,.25,.33,.4,.48,.55,.35][i]*Math.max(1,z**.31));c.strokeStyle=lc[i];c.stroke(p)
+    c.globalAlpha=focus?.64:Math.min(.67,inks[i].alpha*Math.max(1,z**.31));c.strokeStyle=inks[i].ink;c.stroke(p)
   }
   c.globalAlpha=1;shown.sort((a,b)=>a.r-b.r);
   for(const n of shown){
@@ -235,7 +249,7 @@ class ExplorerGraph {
   if(state.labels&&this.focus<0&&this.z<1.98){
    this.centres.forEach((p,g)=>{
     if(!state.libs.has(g)||!nodes.some(n=>n.active&&n.lib===g))return;
-    const x=this.cx+this.x+(p.x-this.cx)*this.z,y=this.cy+this.y+(p.y-this.cy)*this.z;
+    const x=this.cx+this.x+(p.x-this.cx)*this.z,y=this.cy+this.y+(p.y-this.cy-(regions[g].above?p.ry+16/this.z:0))*this.z;
     if(x<-12||x>this.w+12||y<15||y>this.h-15)return;
     let s=repos[g].name;
     let size=Math.min(this.w*.236,(s.length*7.2+44)/2);

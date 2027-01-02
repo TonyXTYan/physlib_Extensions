@@ -105,7 +105,7 @@ function catalogueTable(groups){
 }
 function matchMethod(){
  return `<details class="text"><summary>How the statements were matched</summary>
- <p>Lean compared 7,067 compiled theorem types in the combined environment. The types must agree after renaming bound variables and universe parameters. Hypotheses, argument order, constants and implicit arguments all have to match. Equivalent statements that require rewriting can be missed. Eight source, port or isolated entries were outside this check.</p>
+ <p>Lean compared 7,067 compiled theorem types in the combined environment. The types must agree after renaming bound variables and universe parameters. Hypotheses, argument order, constants and implicit arguments all have to match. Equivalent statements that require rewriting can be missed. Eight source, port or isolated entries were outside this check, and so were Classical Mechanics and Mathematical Physics, which joined the map later.</p>
  <p>One statement has three names. Among the 11 pairs, eight have different proof terms and neither theorem uses the other. Two pairs forward arguments directly to another theorem. One pair has the same proof term after renaming. Different terms can still implement the same method.</p></details>`
 }
 function pathsHTML(){

@@ -3,13 +3,8 @@
 // can occur in several bands but only once in the upstream label's total.
 const flow={
  area:'libraries',filter:'all',view:'ribbons',local:'',up:'',
- // These libraries have no separate result list in the main map.
- support:{
-  13:{"name":"Lean core","repo":"leanprover/lean4","rev":"611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9","about":"Core types, logic and basic operations supplied with Lean."},
-  14:{"name":"Batteries","repo":"leanprover-community/batteries","rev":"b4b25a3886a16daacaf6615c2eea7170a6e8f458","about":"Supporting definitions and lemmas shared across Lean libraries."},
-  15:{"name":"Aesop","repo":"leanprover-community/aesop","rev":"66ff77cf0c4c898799e4b94d14db55f7a02d0c5a","about":"Reached through other libraries. No local declaration refers to Aesop in one displayed step."}
- },
- leftOrder:['0','1','2','3','4','5'],
+ // Lists of IDs as text. Both follow data/index.json, where support libraries have no results of their own.
+ get leftOrder(){return libraries.map(String)},
  rightOrder:['12','13','6','14','9','7','8'],
  query(){
   const params=new URLSearchParams();
@@ -32,7 +27,7 @@ const flow={
   if(push){updateURL(true);window.scrollTo?.(0,0)}
  },
  titles:{},
- name(key){return this.titles[key]||repos[key]?.name||this.support[key]?.name||key},
+ name(key){return this.titles[key]||repos[key]?.name||key},
  repositoryLink(id,label){
   return this.rightOrder.includes(String(id))?
    `<a href="#foundations?up=${id}" data-connect="${id}" aria-label="${esc(this.name(id))} · ${esc(label)}">${esc(label)}</a>`:
@@ -52,16 +47,13 @@ const flow={
   this.open(new URLSearchParams({up:id}));
   el('title').focus?.({preventScroll:true})
  },
- repository(id){
-  return repos[id]||{...this.support[id],licence:'Apache-2.0',lean:'4.36.0'}
- },
  entries(id){
   const r=repos[id];
   return sourceLink(id,fmt(r.count)+(r.count===1?' map entry':' map entries'))
  },
  directory(){
   const line=id=>{
-   const r=this.repository(id),indexed=!!repos[id],total=this.totals?.get(id);
+   const r=repos[id],indexed=isSource(id),total=this.totals?.get(id);
    const links=total?this.repositoryLink(id,'Show '+fmt(total)+' in diagram'):
     this.rightOrder.includes(String(id))?'':id===15?'Indirect only':'No first-step links';
    const status=({Imported:'Imported',Isolated:'Checked in isolation',Ported:'Temporary port'})[r.status];
@@ -71,9 +63,9 @@ const flow={
   };
   return `<details id="flow-repos" open><summary>Repository directory</summary>
    <p class="flow-note">The main map includes selected entries from seven repositories. Diagram counts cover all distinct declarations reached in one step, including implicit references.</p>
-   <dl class="repolist">${repos.slice(6).map((r,k)=>line(k+6)).join('')}</dl>
+   <dl class="repolist">${[...repos.keys()].filter(isSource).map(line).join('')}</dl>
    <h4>Additional Lean dependencies</h4>
-   <dl class="repolist">${Object.keys(this.support).map(Number).map(line).join('')}</dl>
+   <dl class="repolist">${[...repos.keys()].filter(i=>repos[i].status==='Support').map(line).join('')}</dl>
    ${this.items?'<p class="repo-jumps"><button class="textlink" data-jump-to="flow-plot">Back to connections</button> · <button class="textlink" data-jump-to="flow-heading">Browse declarations</button></p>':''}
   </details>`
  },
@@ -83,12 +75,12 @@ const flow={
   directory.open=!id&&!this.local&&this.filter==='all';
   focus.hidden=!id;
   if(!id){focus.innerHTML='';return}
-  const r=this.repository(id);
+  const r=repos[id];
   const inside=this.area==='libraries'&&(id===6||id===12)?
    ` · <button class="textlink" data-inside="${id===6?'physlib':'mathlib'}">Split by subject</button>`:'';
   focus.style.borderLeftColor=colors[id];
   focus.innerHTML=`<h3>${dot(id)}${esc(r.name)}</h3>
-   <p>${esc(r.about)}</p><p>${repos[id]?this.entries(id)+' · ':''}${sourceLinks(r)}${inside}</p>`
+   <p>${esc(r.about)}</p><p>${isSource(id)?this.entries(id)+' · ':''}${sourceLinks(r)}${inside}</p>`
  },
  jump(id){
   const target=el(id);if(!target)return;
@@ -107,7 +99,9 @@ const flow={
    let area=top==='QuantumInfo'?'QuantumInfo':field;
    if(lib===12&&!keep.includes(area))area='Other Mathlib';
    if(lib===12||lib===6)this.titles[area]=area.replace(/([a-z])([A-Z])/g,'$1 $2').replace('Space And Time','Space and Time');
-   return {name,module,lib,area,kind,uses,shared:uses.filter(Boolean).length,
+   // The file has one place per library. Look uses up by library ID from here on.
+   const byLib=Object.fromEntries(libraries.map((id,k)=>[id,uses[k]]));
+   return {name,module,lib,area,kind,uses:byLib,shared:uses.filter(Boolean).length,
     total:uses.reduce((sum,r)=>sum+(r?r[0]:0),0)}
   })
  },
@@ -151,7 +145,7 @@ const flow={
    <details class="text"><summary>How the connections were counted</summary>
     <p>Each local declaration links to the first displayed declarations in its Lean type, constructor signatures, definition or proof. Private and generated helpers without entries are folded into the link. Implicit arguments and instances are included.</p>
     <p>Each band counts distinct upstream declarations used by one local library. If several libraries use the same declaration, the right side counts it once. A reference is a distinct pair of local and upstream declarations. Shared declarations are used by at least two local libraries.</p>
-    <p>The overview covers all 8,607 local entries, including the six combined results grouped with Electromagnetism. Atlas Coelestis and OpenAI Math occur only in separate checks or source records. Aesop is reached through other dependencies. None of the three has a first-step link here.</p>
+    <p>The overview covers all ${fmt(nodes.filter(n=>!n.ext).length)} local entries, including the six combined results grouped with Electromagnetism. Atlas Coelestis and OpenAI Math occur only in separate checks or source records. Aesop is reached through other dependencies. None of the three has a first-step link here.</p>
     <p>Inside Physlib groups the Physlib and PhyslibAlpha modules by subject and includes QuantumInfo. Inside Mathlib separates the nine largest module families and groups the rest under Other Mathlib. The full module name appears under each declaration.</p>
    </details>`;
   for(const key of ['area','filter']){
@@ -249,7 +243,7 @@ const flow={
  color(key){return colors[key]||colors[this.area==='mathlib'?12:6]},
  ribbons(){
   const left=this.left,right=this.right,edges=[...this.pairs.values()];
-  const h=Math.max(380,right.length*44+6);
+  const h=Math.max(380,Math.max(left.length,right.length)*44+6);
   const side=(keys,isLeft)=>keys.map(key=>({
    key,edges:(isLeft?right:left).map(x=>this.pairs.get(isLeft?key+':'+x:x+':'+key)).filter(Boolean)
   }));

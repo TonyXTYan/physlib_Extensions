@@ -1,7 +1,7 @@
 # Physlib Extensions
 
 Explore eight Lean physics libraries in the [project site](https://tonyxtyan.github.io/physlib_Extensions/)
-and six of them in the [theorem explorer](https://tonyxtyan.github.io/physlib_Extensions/explorer/). The libraries own their Lean
+and the [theorem explorer](https://tonyxtyan.github.io/physlib_Extensions/explorer/). The libraries own their Lean
 builds and reference manuals. This repository publishes a static snapshot of their relationships.
 
 ## Local checks
@@ -69,13 +69,31 @@ same browser storage keys on `tonyxtyan.github.io`.
 The original [portfolio pages](https://github.com/TonyXTYan/TonyXTYan.github.io/tree/e9adbeccf02e2e6818f9594f481c348e2114d03b/lean)
 and [bookmark tests](https://github.com/TonyXTYan/TonyXTYan.github.io/blob/e9adbeccf02e2e6818f9594f481c348e2114d03b/tests/theorem-map.test.cjs)
 came from portfolio commit `e9adbec`. The landing page lists all eight libraries. The map footer and
-`site/explorer/data/index.json` record the source revisions of the six on the map.
-[physlib_ClassicalMechanics](https://github.com/TonyXTYan/physlib_ClassicalMechanics) and
-[physlib_MathematicalPhysics](https://github.com/TonyXTYan/physlib_MathematicalPhysics) are newer than the snapshot and
-join the map when its data is next made.
+`site/explorer/data/index.json` record the source revisions of all eight on the map.
 
 Keep the files under `site/explorer/data/` together. Positions, edges, traces and records depend on
 the same declaration order. Keep the licences and acknowledgements in `site/explorer/notices/`.
 The separate `site/map/data.json` is the earlier four-library export, retained for readers and
 bookmark tests. The portfolio's legacy generator produces only that format. This workflow
-does not regenerate the six-library snapshot.
+does not regenerate the explorer's data.
+
+## Refreshing the explorer's data
+
+`scripts/refresh.py` updates `site/explorer/data/` from the compiled libraries. It needs Python 3.10 or later, Git and
+Lean 4.36.0. Put clean checkouts of the libraries in one directory, with their history back to the previous snapshot, and
+build a Lean project that has them as dependencies. For the first six that is the
+[combined project](https://github.com/TonyXTYan/physlib_Electromagnetism/tree/main/interop). Then run it with that
+project's environment, here for two of the libraries:
+
+```sh
+lake env python3 PATH/physlib_Extensions/scripts/refresh.py PARENT \
+  physlib_ClassicalMechanics physlib_MathematicalPhysics \
+  --module PhyslibClassicalMechanics --module PhyslibMathematicalPhysics
+```
+
+`PARENT` is the directory with the checkouts. Without names it refreshes every library and reads the module `Combined`, which
+has to import all of them. Only new and changed entries are read again. A retired name, a changed Mathlib or Physlib pin, and
+a changed licence each stop it, because they need a look first.
+
+Libraries are the entries of `repos` in `index.json` with the status `Local`. Addresses and bookmarks use the place of an entry
+in that list, so add a new one at the end, with an empty `rev`, and give it a colour in `app.js` and a region in `network.js`.
