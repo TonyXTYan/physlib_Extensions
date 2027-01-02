@@ -3,15 +3,18 @@ const el=id=>document.getElementById(id),fmt=v=>Number(v).toLocaleString('en-AU'
 const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const plain=x=>String(x||'').replace(/`/g,'').replace(/\*\*/g,'').replace(/\[([^\]]+)\]\([^)]+\)/g,'$1');
 const prose=x=>esc(plain(x)).replaceAll('\n','<br>');
-const colors=['#2663b7','#734bb6','#04896c','#c15d17','#b3265e','#068cab','#636f83','#287568','#ac5d1c','#7054a0','#9e4268','#444e5c','#2868aa','#414961','#97621d','#54623a'];
+const colors=['#2663b7','#734bb6','#04896c','#c15d17','#b3265e','#068cab','#636f83','#287568','#ac5d1c','#7054a0','#9e4268','#444e5c','#2868aa','#414961','#97621d','#54623a','#527d14','#7b4a2d'];
 const nav=[['map','Map'],['list','List of results'],['compare','Compare proofs'],['sources','External repositories'],['saved','Saved results']];
-const allLibs=()=>new Set([0,1,2,3,4,5]);
+// Our own libraries, in the order of data/index.json. IDs stay fixed, so older addresses keep their meaning.
+let libraries=[];
+const allLibs=()=>new Set(libraries),isLocal=i=>repos[i]?.status==='Local';
+const isSource=i=>!!repos[i]&&!['Local','Support'].includes(repos[i].status);
 const kindLabel=k=>({def:'Definition',theorem:'Theorem',instance:'Instance',structure:'Structure',abbrev:'Abbreviation',projection:'Projection',inductive:'Inductive',opaque:'Opaque',axiom:'Axiom',constructor:'Constructor',class:'Class',constant:'Constant'}[k]||k);
 const nameEnd=s=>s.split('.').pop(),short=n=>nameEnd(n.name);
 let nodes=[],edges=[],repos=[],pairs=[],idx=new Map(),graph,cache={},delay,ready=false,historyTrail=[],trailPos=-1,activeItem=0,searchItems=[],returnTo=null;
 let saved=new Set();
 try{saved=new Set(JSON.parse(localStorage.getItem('physics-lean-saved')||'[]'))}catch{}
-const state={view:'map',sel:-1,tab:'overview',libs:allLibs(),kinds:new Set([0,1,2]),labels:true,external:true,method:'graph',layout:'grid',trace:-1,area:null,source:-1,compare:0,query:'',limit:45,sort:'used',catalogue:false,towerRoot:''};
+const state={view:'map',sel:-1,tab:'overview',libs:new Set(),kinds:new Set([0,1,2]),labels:true,external:true,method:'graph',layout:'grid',trace:-1,area:null,source:-1,compare:0,query:'',limit:45,sort:'used',catalogue:false,towerRoot:''};
 const typeNames=['Theorems','Definitions','Structures and instances'];
 const repoURL=r=>'https://github.com/'+r.repo;
 const link=(u,label)=>`<a href="${esc(u)}">${label}</a>`;
@@ -40,9 +43,9 @@ function menu(){
  el('filters').hidden=!['map','list','saved'].includes(here())||state.layout==='paths'||foundations.active()||state.trace>=0;
  el('motionfield').hidden=here()!=='map'||!motion.media;
  if(state.layout==='tower'){el('filters').hidden=false;el('side').hidden=true}else el('side').hidden=false;
- const off=(6-state.libs.size)+(3-state.kinds.size)+Number(!state.external);
+ const off=(libraries.length-state.libs.size)+(3-state.kinds.size)+Number(!state.external);
  el('filtercount').textContent=off?' ('+off+' hidden)':'';
- el('side').innerHTML=`<div class="options">${repos.slice(0,6).map((r,i)=>check(dot(i)+esc(r.name)+' ('+fmt(r.count)+')','data-libs="'+i+'"',state.libs.has(i))).join('')}${action('toggleLibs',state.libs.size===6?'Hide all libraries':'Show all libraries')}</div>
+ el('side').innerHTML=`<div class="options">${libraries.map(i=>check(dot(i)+esc(repos[i].name)+' ('+fmt(repos[i].count)+')','data-libs="'+i+'"',state.libs.has(i))).join('')}${action('toggleLibs',state.libs.size===libraries.length?'Hide all libraries':'Show all libraries')}</div>
  <div class="options">${typeNames.map((t,i)=>check(t,'data-kinds="'+i+'"',state.kinds.has(i))).join('')}
  ${check('External results','data-do="external"',state.external)}
  ${here()==='map'&&state.layout==='network'?check('Library labels','data-do="labels"',state.labels):''}
@@ -52,7 +55,7 @@ function visibility(){
  const local=nodes.filter(n=>!n.ext&&(n.visible=state.libs.has(n.lib)&&state.kinds.has(n.type)));
  let external=0;
  for(let n of nodes)if(n.ext){
-  n.visible=state.external&&((state.libs.size===6&&state.kinds.size===3)||n.inc.some(v=>v.visible));
+  n.visible=state.external&&((state.libs.size===libraries.length&&state.kinds.size===3)||n.inc.some(v=>v.visible));
   if(n.visible)external++;
  }
  if(state.trace>=0&&state.view==='map'){
@@ -72,7 +75,7 @@ function render(){
  const name=connectionsPage()?'sources':here(),title=name==='map'?'Theorem explorer':nav.find(n=>n[0]===name)[1];
  el('title').textContent=title;document.title=title+' | Physics in Lean';
  const intro={
-  map:foundations.active()?(foundations.root?'Trace a result through Physlib, Mathlib and Lean core. Use Find a result to change the starting point.':'Choose a band or library to see which declarations connect it to our work. The repository directory includes versions, licences and separately checked projects.'):state.layout==='paths'?'Follow two proofs to the same result, or see where two names share a single proof.':state.layout==='tower'?'A theorem, standing on the results it uses. <b>Pull out a block</b>, and whatever rests on it falls.':state.layout==='grid'?`Columns show dependency depth from left to right. <b>Pick a dot</b> to see <b class="below">what it uses</b> and <b class="above">what uses it</b>.`:`Each dot is a result from one of six physics libraries or an external source. <b>Pick a dot</b> to see <b class="below">what it uses</b> and <b class="above">what uses it</b>. Pick a library name to zoom in.`,
+  map:foundations.active()?(foundations.root?'Trace a result through Physlib, Mathlib and Lean core. Use Find a result to change the starting point.':'Choose a band or library to see which declarations connect it to our work. The repository directory includes versions, licences and separately checked projects.'):state.layout==='paths'?'Follow two proofs to the same result, or see where two names share a single proof.':state.layout==='tower'?'A theorem, standing on the results it uses. <b>Pull out a block</b>, and whatever rests on it falls.':state.layout==='grid'?`Columns show dependency depth from left to right. <b>Pick a dot</b> to see <b class="below">what it uses</b> and <b class="above">what uses it</b>.`:`Each dot is a result from one of our physics libraries or an external source. <b>Pick a dot</b> to see <b class="below">what it uses</b> and <b class="above">what uses it</b>. Pick a library name to zoom in.`,
   list:'Browse the declarations on the map. The catalogue filter selects the 51 entries reviewed for reuse across libraries.',
   compare:state.compare>=4?'These declarations have the same type in Lean. Inspect their names, proof terms and sources.':'Each example proves one Lean statement in two ways. Choose a path to follow its steps.',
   sources:'Browse the upstream proofs and definitions indexed here. Each link points to the revision used in this snapshot.',
@@ -134,7 +137,7 @@ function updateURL(push=false){
  const path='#'+route;if(location.hash!==path)history[push?'pushState':'replaceState'](null,'',path)
 }
 function navigate(view,param=null,historyChange=true,layout='grid',trace=-1){
- if(view==='sources'&&!(param>=6&&repos[param]))return flow.open(null,historyChange);
+ if(view==='sources'&&!isSource(param))return flow.open(null,historyChange);
  const same=state.view===view;
  closeInspector(false);closeSearch();returnTo=null;state.area=null;state.trace=trace;state.layout=layout;graph.cursor=-1;
  if(view==='map'&&!same){state.method='graph';resetFilters();graph.z=graph.gridScale=1;graph.x=graph.y=0}
@@ -181,7 +184,7 @@ function route(){
  if(view==='compare'&&proofGroups[+id])param=+id;
  if(view==='sources'){
   const selected=nodes[idx.get(name)];
-  param=+id>5&&repos[+id]?+id:selected?.ext?selected.lib:null;
+  param=id&&isSource(+id)?+id:selected?.ext?selected.lib:null;
   if(param===null){
    if(selected){
     navigate('map','graph',false);
@@ -312,7 +315,7 @@ function dependencyList(n){
   return `<section class="relgroup ${cls}"><h3>${title} (${fmt(list.length)})</h3><ul class="plain">${list.slice().sort((a,b)=>a.lib-b.lib||b.inc.length-a.inc.length).map(v=>`<li>${resultLink(v)} <small>${esc(repos[v.lib].name)} · ${kindLabel(v.kind)}</small></li>`).join('')}</ul></section>`
  };
  const body=group(n.kind==='theorem'?'In the statement':'In the definition',n.out.filter(v=>n.links.get(v.i)&1),'below')+group('Used only in the proof',n.out.filter(v=>n.links.get(v.i)===2),'below')+group('Used directly by',n.inc,'above');
- return (n.ext?'<p>This list covers uses by the six local libraries. The Foundations view follows upstream dependencies where available.</p>':'')+(body||'<p>No direct references in the current index.</p>')
+ return (n.ext?'<p>This list covers uses by our own libraries. The Foundations view follows upstream dependencies where available.</p>':'')+(body||'<p>No direct references in the current index.</p>')
 }
 function locationLinks(n){
  const suffix='?result='+encodeURIComponent(n.name);
@@ -399,7 +402,7 @@ function closeSearch(){
 }
 function dialog(type){
  const d=el('dialog'),p=pairs[state.compare];
- const text=type==='code'?`<p>Check both proofs in <b>${esc(repos[p.lib].name)}</b> at commit ${link(repoURL(repos[p.lib])+'/tree/'+repos[p.lib].rev,repos[p.lib].rev.slice(0,8))} with <code>lake env lean ${esc(p.file)}</code>.</p><pre>${esc(p.code)}</pre><button data-do="copyproof">Copy Lean</button> <button data-do="download">Download .lean</button>`:type==='data'?`<p>The map includes 8,607 local declarations and 363 external names they use. Ten more results appear for comparison or reference. Six results from the combined project are grouped with Electromagnetism.</p>
+ const text=type==='code'?`<p>Check both proofs in <b>${esc(repos[p.lib].name)}</b> at commit ${link(repoURL(repos[p.lib])+'/tree/'+repos[p.lib].rev,repos[p.lib].rev.slice(0,8))} with <code>lake env lean ${esc(p.file)}</code>.</p><pre>${esc(p.code)}</pre><button data-do="copyproof">Copy Lean</button> <button data-do="download">Download .lean</button>`:type==='data'?`<p>The map includes ${fmt(nodes.filter(n=>!n.ext).length)} local declarations and 363 external names they use. Ten more results appear for comparison or reference. Six results from the combined project are grouped with Electromagnetism.</p>
  <p>The catalogue filter selects the 51 entries reviewed for interoperability. Two are source references only. The source for each entry links to the revision checked.</p>
  <p>${link(repoURL(repos[5])+'/tree/'+repos[5].rev+'/interop','Read the catalogue and audits')}</p>
  <h3>Attribution</h3><p>Physics library reference data © 2026 Tony Yan and the respective contributors. References have been reorganised for this explorer. The sources use the Apache 2.0 licence except for Lean4EM (MIT).</p>
@@ -432,7 +435,7 @@ function handleAction(a,b){
  case 'closedialog':el('dialog').close();break;
  case 'cleararea':state.area=null;listPage();updateURL();break;
  case 'home':resetFilters();navigate('map','graph');graph.fit();break;
- case 'toggleLibs':state.libs=state.libs.size===6?new Set():allLibs();filterChange();break;
+ case 'toggleLibs':state.libs=state.libs.size===libraries.length?new Set():allLibs();filterChange();break;
  case 'labels':state.labels=!state.labels;menu();graph.draw();break;
  case 'external':state.external=!state.external;filterChange();break;
  case 'reset':resetFilters();graph.setFocus(-1);render();updateURL();break;
@@ -567,15 +570,16 @@ window.addEventListener('popstate',()=>{if(ready)motion.move(route)});
 async function init(){
  let [d,positions,comparisons,subjects,groups]=await Promise.all(['index','positions','pairs','areas','groups'].map(k=>json('data/'+k+'.json')));
  repos=d.repos;pairs=comparisons;repos.forEach(r=>r.count=0);
+ libraries=[...repos.keys()].filter(isLocal);state.libs=allLibs();
  repos[12].about='The main map includes the reflection result used by the photon bridge. Foundations follows all reachable Mathlib declarations with source locations.';
  nodes=d.nodes.map(([name,lib,kind,m,s,status,line,catalogue],i)=>{
   const module=d.modules[m],summary=plain(s),headline=plain(/^\*\*(.+?)\*\*/.exec(s)?.[1]||''),norm=normalise(name);
   idx.set(name,i);repos[lib].count++;
-  return {matches:[],area:lib>=6?repos[lib].name:subjects[m],name,lib,kind,module,summary,headline,status,line,catalogue,i,ext:lib>=6,norm,pos:positions[i],type:kind==='theorem'?0:['def','abbrev'].includes(kind)?1:2,out:[],inc:[],links:new Map(),search:normalise([name,module,summary,repos[lib].name,status,kindLabel(kind)].join(' '))}
+  return {matches:[],area:isLocal(lib)?subjects[m]:repos[lib].name,name,lib,kind,module,summary,headline,status,line,catalogue,i,ext:!isLocal(lib),norm,pos:positions[i],type:kind==='theorem'?0:['def','abbrev'].includes(kind)?1:2,out:[],inc:[],links:new Map(),search:normalise([name,module,summary,repos[lib].name,status,kindLabel(kind)].join(' '))}
  });
  edges=d.edges.map(([i,j,mode])=>{let a=nodes[i],b=nodes[j];a.out.push(b);b.inc.push(a);a.links.set(j,mode);return [a,b]});
  saved=new Set([...saved].filter(n=>idx.has(n)));
- el('versions').innerHTML=`<table><thead><tr><th>Library</th><th class="num">Results</th><th>Commit</th></tr></thead><tbody>${repos.slice(0,6).map(r=>`<tr><td>${link(repoURL(r),esc(r.name))}</td><td class="num">${fmt(r.count)}</td><td>${link(repoURL(r)+'/tree/'+r.rev,'<code>'+r.rev.slice(0,8)+'</code>')}</td></tr>`).join('')}</tbody></table>`;
+ el('versions').innerHTML=`<table><thead><tr><th>Library</th><th class="num">Results</th><th>Commit</th></tr></thead><tbody>${libraries.map(i=>repos[i]).map(r=>`<tr><td>${link(repoURL(r),esc(r.name))}</td><td class="num">${fmt(r.count)}</td><td>${link(repoURL(r)+'/tree/'+r.rev,'<code>'+r.rev.slice(0,8)+'</code>')}</td></tr>`).join('')}</tbody></table>`;
  indexGrid();indexGroups(groups);graph=new ExplorerGraph();motion.setup();ready=true;route();if(document.activeElement===el('q'))search()
 }
 init().catch(e=>{console.error(e);el('loading').hidden=false;el('loading').innerHTML='<strong>Could not read this snapshot.</strong><p>Reload the page to try again.</p>'})

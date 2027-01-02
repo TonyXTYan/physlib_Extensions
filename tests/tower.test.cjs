@@ -14,7 +14,7 @@ const wasm = () => fs.readFileSync(path.join(map, 'vendor/tower-physics.wasm'));
 const data = JSON.parse(read('data/index.json'));
 
 const nodes = data.nodes.map(([name, lib, kind, m, summary], i) => ({
-  i, name, lib, kind, summary, ext: lib >= 6, type: kind === 'theorem' ? 0 : ['def', 'abbrev'].includes(kind) ? 1 : 2,
+  i, name, lib, kind, summary, ext: data.repos[lib].status !== 'Local', type: kind === 'theorem' ? 0 : ['def', 'abbrev'].includes(kind) ? 1 : 2,
   headline: /^\*\*(.+?)\*\*/.exec(summary)?.[1] || '', out: [], inc: []
 }));
 for (const [a, b] of data.edges) { nodes[a].out.push(nodes[b]); nodes[b].inc.push(nodes[a]); }

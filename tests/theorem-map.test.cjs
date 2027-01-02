@@ -9,8 +9,10 @@ const root = path.join(site, 'explorer');
 const read = file => fs.readFileSync(path.join(root, file), 'utf8');
 const data = file => JSON.parse(read('data/' + file + '.json'));
 const old = JSON.parse(fs.readFileSync(path.join(site, 'map/data.json'), 'utf8'));
-const {nodes, modules, edges} = data('index');
-const results = nodes.map(([name, lib, , m]) => ({name, module: modules[m], ext: lib >= 6}));
+const {nodes, modules, edges, repos} = data('index');
+// The IDs of our own libraries. Each has one place in the counts of flow.json, in this order.
+const libraries = [...repos.keys()].filter(i => repos[i].status === 'Local');
+const results = nodes.map(([name, lib, , m]) => ({name, module: modules[m], ext: !libraries.includes(lib)}));
 const index = new Map(results.map(({name}, i) => [name, i]));
 const resolve = vm.runInNewContext(read('bookmarks.js') + '\nmapBookmark');
 const bookmark = key => resolve(encodeURIComponent(key), index, results);
@@ -67,11 +69,8 @@ test('old library, subject and module bookmarks still select the corresponding r
 });
 
 test('the landing page and explorer work below the project prefix', () => {
-  const libraries = data('index').repos.slice(0, 6);
   const home = 'https://tonyxtyan.github.io/physlib_Extensions/';
-  // Newer than the snapshot: on the landing page, not on the map yet.
-  const newer = ['physlib_ClassicalMechanics', 'physlib_MathematicalPhysics'];
-  const docs = new Set([...libraries.map(({repo}) => repo.split('/')[1]), ...newer].map(name => '/' + name + '/'));
+  const docs = new Set(libraries.map(i => '/' + repos[i].repo.split('/')[1] + '/'));
   const explorer = new URL('explorer/', home).href;
   const sitemap = fs.readFileSync(path.join(site, 'sitemap.xml'), 'utf8');
   const landing = fs.readFileSync(path.join(site, 'index.html'), 'utf8');
@@ -87,14 +86,13 @@ test('the landing page and explorer work below the project prefix', () => {
       assert.ok(fs.existsSync(link.pathname.endsWith('/') ? path.join(target, 'index.html') : target), link.href);
     }
   }
-  for (const lib of libraries) {
+  for (const lib of libraries.map(i => repos[i])) {
     assert.ok(landing.includes('https://github.com/' + lib.repo + '"'), lib.repo);
     assert.match(lib.rev, /^[a-f0-9]{40}$/);
   }
   for (const site of docs) assert.ok(landing.includes(`href="https://tonyxtyan.github.io${site}"`), site);
-  for (const name of newer) {
-    assert.ok(landing.includes(`https://github.com/TonyXTYan/${name}"`), name);
-    assert.ok(landing.includes(`<td>${name}</td><td><code>${name.replace('physlib_', 'Physlib')}</code></td>`), name);
+  for (const name of ['ClassicalMechanics', 'MathematicalPhysics']) {
+    assert.ok(landing.includes(`<td>physlib_${name}</td><td><code>Physlib${name}</code></td>`), name);
   }
 });
 
@@ -107,11 +105,70 @@ test('the map includes upstream traces, comparisons, audit source and notices', 
   }
 });
 
+test('the libraries and sources keep the IDs that older addresses use', () => {
+  assert.deepEqual(repos.map(r => r.name), ['Cold Atoms', 'Quantum Mechanics', 'Quantum Optics', 'Relativity',
+    'Statistical Mechanics', 'Electromagnetism', 'Physlib', 'TauCeti', 'Maxwell 1865', 'Lean4EM', 'Atlas Coelestis',
+    'OpenAI Math', 'Mathlib', 'Lean core', 'Batteries', 'Aesop', 'Classical Mechanics', 'Mathematical Physics']);
+  assert.deepEqual(libraries, [0, 1, 2, 3, 4, 5, 16, 17]);
+  for (const i of [6, 7, 12]) assert.equal(address('#sources/' + i).source, i);
+  for (const i of [0, 5, 13, 16]) assert.equal(address('#sources/' + i).source, -1);
+});
+
+test('every library has results, a colour and a region of the network', () => {
+  const colours = vm.runInNewContext(read('app.js').match(/const colors=(\[.*?\]);/)[1]);
+  const regions = vm.runInNewContext('(' + read('network.js').match(/const regions=(\{[\s\S]*?\n\});/)[1] + ')');
+  assert.equal(new Set(colours).size, repos.length);
+  for (const i of libraries) {
+    assert.ok(nodes.some(([, lib]) => lib === i), repos[i].name);
+    assert.ok(regions[i], repos[i].name);
+  }
+  for (const [g] of data('positions')) assert.ok(libraries.includes(g));
+});
+
+test('all local records, trace edges and upstream counts refer to the same declarations', () => {
+  const {rows, modules: sources, kinds} = data('foundations');
+  const ids = new Map(rows.map(([name], i) => [name, i]));
+  assert.equal(ids.size, rows.length);
+  const positions = data('positions'), uses = new Map();
+  assert.equal(new Set(positions.map(p => p.slice(0, 3).join(','))).size, nodes.length);
+  let records;
+  for (const [i, [name, lib, kind, m, , , line]] of nodes.entries()) {
+    if (i % 180 === 0) records = data('records/' + i / 180);
+    if (!libraries.includes(lib)) continue;
+    const record = records[i % 180];
+    assert.ok(record.statement.includes(name), name);
+    assert.equal(typeof record.ax, 'string', name);
+    assert.equal(positions[i][0], lib, name);
+    const [, mod, start, type, refs] = rows[ids.get(name)];
+    assert.deepEqual(sources[mod], [modules[m], lib], name);
+    assert.equal(start, line, name);
+    assert.equal(kinds[type], kind, name);
+    let dst = 0;
+    for (const edge of refs) {
+      dst += edge >>> 3;
+      const [dep, source] = rows[dst];
+      if (libraries.includes(sources[source][1])) continue;
+      if (!uses.has(dep)) uses.set(dep, Array(libraries.length).fill(0));
+      uses.get(dep)[libraries.indexOf(lib)]++;
+    }
+  }
+  const {mods, targets} = data('flow');
+  assert.equal(uses.size, targets.length);
+  for (const [name, m, kind, counts] of targets) {
+    const [, mod, , type] = rows[ids.get(name)];
+    assert.deepEqual(mods[m], sources[mod], name);
+    assert.equal(kind, kinds[type], name);
+    assert.deepEqual(counts.map(use => use ? use[0] : 0), uses.get(name), name);
+    counts.forEach((use, k) => { if (use) assert.equal(nodes[use[1]][1], libraries[k], name); });
+  }
+});
+
 // The part of the page that reads and writes its address, with what it would open noted instead.
 function address(hash) {
+  const isSource = i => !!repos[i] && !['Local', 'Support'].includes(repos[i].status);
   const app = read('app.js'), code = app.slice(app.indexOf('function routeKey'), app.indexOf('function row('));
   const page = {
-    URLSearchParams, location: { hash }, nodes: results.map((r, i) => ({ ...r, i, lib: 0 })), idx: index, repos: Array(13).fill({}), pairs: [],
+    URLSearchParams, location: { hash }, nodes: results.map((r, i) => ({ ...r, i, lib: 0 })), idx: index, repos, isSource, pairs: [],
     proofGroups: Array(9).fill({}), history: { replaceState: (a, b, to) => { page.location.hash = to; }, pushState: (a, b, to) => { page.location.hash = to; } },
     state: { view: 'map', method: 'graph', layout: 'grid', trace: -1, area: null, source: -1, compare: 0, sel: -1, towerRoot: '' },
     here: () => page.state.view === 'map' && page.state.method === 'list' ? 'list' : page.state.view,
