@@ -69,7 +69,9 @@ test('old library, subject and module bookmarks still select the corresponding r
 test('the landing page and explorer work below the project prefix', () => {
   const libraries = data('index').repos.slice(0, 6);
   const home = 'https://tonyxtyan.github.io/physlib_Extensions/';
-  const docs = new Set(libraries.map(({repo}) => '/' + repo.split('/')[1] + '/'));
+  // Newer than the snapshot: on the landing page, not on the map yet.
+  const newer = ['physlib_ClassicalMechanics', 'physlib_MathematicalPhysics'];
+  const docs = new Set([...libraries.map(({repo}) => repo.split('/')[1]), ...newer].map(name => '/' + name + '/'));
   const explorer = new URL('explorer/', home).href;
   const sitemap = fs.readFileSync(path.join(site, 'sitemap.xml'), 'utf8');
   const landing = fs.readFileSync(path.join(site, 'index.html'), 'utf8');
@@ -89,10 +91,10 @@ test('the landing page and explorer work below the project prefix', () => {
     assert.ok(landing.includes('https://github.com/' + lib.repo + '"'), lib.repo);
     assert.match(lib.rev, /^[a-f0-9]{40}$/);
   }
-  // Newer than the snapshot: on the landing page, not on the map yet.
-  for (const name of ['ClassicalMechanics', 'MathematicalPhysics']) {
-    assert.ok(landing.includes(`https://github.com/TonyXTYan/physlib_${name}"`), name);
-    assert.ok(landing.includes(`<td>physlib_${name}</td><td><code>Physlib${name}</code></td>`), name);
+  for (const site of docs) assert.ok(landing.includes(`href="https://tonyxtyan.github.io${site}"`), site);
+  for (const name of newer) {
+    assert.ok(landing.includes(`https://github.com/TonyXTYan/${name}"`), name);
+    assert.ok(landing.includes(`<td>${name}</td><td><code>${name.replace('physlib_', 'Physlib')}</code></td>`), name);
   }
 });
 
